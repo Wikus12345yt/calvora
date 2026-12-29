@@ -1,0 +1,46 @@
+# Local development stack: Radicale (CalDAV) + Calvora API server.
+# Usage: docker compose -f docker-compose.dev.yml up
+services:
+  radicale:
+    image: tomsquest/docker-radicale:3.3.1.0
+    container_name: calvora-radicale
+    ports:
+      - "5232:5232"
+    volumes:
+      - ./docker/radicale/config:/config/config:ro
+      - ./docker/radicale/users:/config/users:ro
+      - radicale_data:/data
+    restart: unless-stopped
+
+  server:
+    image: node:22-bookworm-slim
+    container_name: calvora-server-dev
+    working_dir: /workspace
+    depends_on:
+      - radicale
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: "3001"
+      NODE_ENV: development
+      APP_SECRET: "dev-only-secret-0123456789abcdef0123456789abcdef"
+      DB_PATH: "/data/calvora.db"
+      COOKIE_SECURE: "false"
+      CORS_ORIGIN: "http://localhost:5173"
+      # Integration tests target the Radicale container
+      CALDAV_TEST_URL: "http://radicale:5232/"
+      CALDAV_TEST_USER: "testuser"
+      CALDAV_TEST_PASSWORD: "testpass"
+    volumes:
+      - .:/workspace
+      - node_modules_root:/workspace/node_modules
+      - calvora_dev_db:/data
+    command: >
+      sh -c "apt-get update && apt-get install -y --no-install-recommends python3 make g++ >/dev/null &&
+             corepack enable && pnpm install &&
+             pnpm --filter @calvora/server dev"
+
+volumes:
+  radicale_data:
+  calvora_dev_db:
+  node_modules_root:
