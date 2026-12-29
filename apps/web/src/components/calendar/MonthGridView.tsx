@@ -1,0 +1,177 @@
+import { useMemo } from 'react';
+import type { CalendarDto, EventOccurrenceDto } from '@calvora/shared';
+import { Repeat } from 'lucide-react';
+import {
+  formatTimeInTimezone,
+  getDayBoundsUtcMs,
+  parseDateKey,
+  zonedDateTimeToUtcMs,
+} from '../../lib/datetime';
+
+const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MAX_VISIBLE_PER_DAY = 3;
+
+interface MonthGridViewProps {
+  days: string[];
+  anchorDateKey: string;
+  todayDateKey: string;
+  timezone: string;
+  occurrences: EventOccurrenceDto[];
+  calendarsById: Map<string, CalendarDto>;
+  onSelectEvent: (occ: EventOccurrenceDto) => void;
+  onSelectDay: (dateKey: string) => void;
+  onCreateAtSlot: (startIso: string, endIso: string, isAllDay: boolean) => void;
+}
+
+export function MonthGridView({
+  days,
+  anchorDateKey,
+  todayDateKey,
+  timezone,
+  occurrences,
+  calendarsById,
+  onSelectEvent,
+  onSelectDay,
+  onCreateAtSlot,
+}: MonthGridViewProps) {
+  const anchorMonth = parseDateKey(anchorDateKey).month;
+
+  const cells = useMemo(() => {
+    return days.map((dateKey) => {
+      const parsed = parseDateKey(dateKey);
+      const bounds = getDayBoundsUtcMs(dateKey, timezone);
+      const dayEvents = occurrences
+        .filter((ev) => ev.endUtcMs > bounds.startMs && ev.startUtcMs < bounds.endMs)
+        .sort((a, b) => {
+          if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
+          return a.startUtcMs - b.startUtcMs;
+        });
+      return {
+        dateKey,
+        day: parsed.day,
+        inMonth: parsed.month === anchorMonth,
+        isToday: dateKey === todayDateKey,
+        events: dayEvents,
+      };
+    });
+  }, [days, anchorMonth, todayDateKey, timezone, occurrences]);
+
+  const handleCellDoubleClick = (dateKey: string) => {
+    const { year, month, day } = parseDateKey(dateKey);
+    const startMs = zonedDateTimeToUtcMs(year, month, day, 9, 0, timezone);
+    const endMs = startMs + 60 * 60_000;
+    onCreateAtSlot(new Date(startMs).toISOString(), new Date(endMs).toISOString(), false);
+  };
+
+  return (
+    <div className='flex-1 flex flex-col min-h-0 bg-white'>
+      <div className='grid grid-cols-7 border-b border-slate-200 bg-slate-50/70 shrink-0'>
+        {WEEKDAY_HEADERS.map((label) => (
+          <div
+            key={label}
+            className='py-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 text-center border-r border-slate-100 last:border-r-0'
+          >
+            {label}
+          </div>
+        ))}
+      </div>
+
+      <div className='flex-1 grid grid-cols-7 grid-rows-6 min-h-0'>
+        {cells.map((cell) => {
+          const visible = cell.events.slice(0, MAX_VISIBLE_PER_DAY);
+          const overflow = cell.events.length - visible.length;
+          const cellCls = cell.inMonth
+            ? 'border-r border-b border-slate-100 p-1.5 flex flex-col min-h-0 overflow-hidden transition-colors hover:bg-slate-50/60 bg-white'
+            : 'border-r border-b border-slate-100 p-1.5 flex flex-col min-h-0 overflow-hidden transition-colors hover:bg-slate-50/60 bg-slate-50/40';
+          const dayBtnCls = cell.isToday
+            ? 'w-6 h-6 rounded-full bg-brand-600 text-white text-xs font-semibold flex items-center justify-center'
+            : cell.inMonth
+              ? 'w-6 h-6 rounded-full text-slate-800 hover:bg-slate-200/70 text-xs font-medium flex items-center justify-center'
+              : 'w-6 h-6 rounded-full text-slate-400 hover:bg-slate-200/70 text-xs font-medium flex items-center justify-center';
+
+          return (
+            <div
+              key={cell.dateKey}
+              onDoubleClick={() => handleCellDoubleClick(cell.dateKey)}
+              className={cellCls}
+            >
+              <div className='flex items-center justify-between mb-1'>
+                <button
+                  type='button'
+                  onClick={() => onSelectDay(cell.dateKey)}
+                  className={dayBtnCls}
+                >
+                  {cell.day}
+                </button>
+              </div>
+
+              <div className='space-y-0.5 flex-1 min-h-0 overflow-hidden'>
+                {visible.map((ev) => {
+                  const cal = calendarsById.get(ev.calendarId);
+                  const color = cal?.color ?? '#2563eb';
+                  const pendingCls =
+                    ev.syncStatus === 'pending_create' ||
+                    ev.syncStatus === 'pending_update' ||
+                    ev.syncStatus === 'pending_delete'
+                      ? ' opacity-70'
+                      : '';
+
+                  if (ev.isAllDay) {
+                    return (
+                      <button
+                        key={ev.id}
+                        type='button'
+                        onClick={() => onSelectEvent(ev)}
+                        style={{ backgroundColor: color }}
+                        className={
+                          'w-full text-left text-[11px] font-medium text-white rounded px-1.5 py-0.5 truncate block hover:brightness-95' +
+                          pendingCls
+                        }
+                      >
+                        {ev.summary}
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={ev.id}
+                      type='button'
+                      onClick={() => onSelectEvent(ev)}
+                      className={
+                        'w-full text-left text-[11px] rounded px-1 py-0.5 flex items-center gap-1 truncate hover:bg-slate-100' +
+                        pendingCls
+                      }
+                    >
+                      <span
+                        className='w-1.5 h-1.5 rounded-full shrink-0'
+                        style={{ backgroundColor: color }}
+                      />
+                      <span className='text-[10px] text-slate-500 shrink-0'>
+                        {formatTimeInTimezone(ev.startUtcMs, timezone)}
+                      </span>
+                      <span className='text-slate-800 font-medium truncate'>{ev.summary}</span>
+                      {ev.isRecurring && (
+                        <Repeat className='w-2.5 h-2.5 text-slate-400 shrink-0 ml-auto' />
+                      )}
+                    </button>
+                  );
+                })}
+
+                {overflow > 0 && (
+                  <button
+                    type='button'
+                    onClick={() => onSelectDay(cell.dateKey)}
+                    className='w-full text-left text-[10px] font-medium text-brand-600 hover:underline px-1'
+                  >
+                    +{overflow} more
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

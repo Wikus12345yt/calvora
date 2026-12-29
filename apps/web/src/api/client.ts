@@ -1,0 +1,242 @@
+import type {
+  AccountDto,
+  CalendarDto,
+  ConflictDto,
+  ConnectRequest,
+  CreateEventRequest,
+  CreateTodoRequest,
+  DeleteEventRequest,
+  DeleteTodoQuery,
+  EventOccurrenceDto,
+  ResolveConflictRequest,
+  SessionInfoDto,
+  SyncResultDto,
+  TimeBlockTodoRequest,
+  TodoDto,
+  TriggerSyncRequest,
+  UpdateCalendarRequest,
+  UpdateEventRequest,
+  UpdatePreferencesRequest,
+  UpdateTodoRequest,
+} from '@calvora/shared';
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api';
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await response.text();
+  let parsed: unknown = null;
+  if (text.length > 0) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!response.ok) {
+    const errObj =
+      parsed && typeof parsed === 'object' && 'error' in parsed
+        ? (parsed as { error?: { code?: string; message?: string; details?: unknown } }).error
+        : undefined;
+    throw new ApiClientError(
+      response.status,
+      errObj?.code ?? `HTTP_${response.status}`,
+      errObj?.message ?? response.statusText ?? 'Request failed',
+      errObj?.details,
+    );
+  }
+
+  return parsed as T;
+}
+
+export interface AuthSessionPayload {
+  session: SessionInfoDto;
+  account: AccountDto;
+}
+
+export interface ConnectPayload extends AuthSessionPayload {
+  calendars: CalendarDto[];
+}
+
+export interface EventsListPayload {
+  occurrences: EventOccurrenceDto[];
+  syncState: {
+    lastSyncedAt: number | null;
+    status: AccountDto['lastSyncStatus'];
+  };
+}
+
+export interface MutateEventPayload {
+  event: {
+    objectId: string;
+    uid: string;
+    etag: string | null;
+  };
+  occurrences: EventOccurrenceDto[];
+}
+
+export const authApi = {
+  getSession(): Promise<AuthSessionPayload> {
+    return request<AuthSessionPayload>('/auth/session');
+  },
+  connect(payload: ConnectRequest): Promise<ConnectPayload> {
+    return request<ConnectPayload>('/auth/connect', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  logout(): Promise<void> {
+    return request<void>('/auth/logout', { method: 'POST' });
+  },
+  updatePreferences(payload: UpdatePreferencesRequest): Promise<{ session: SessionInfoDto }> {
+    return request<{ session: SessionInfoDto }>('/auth/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const calendarsApi = {
+  list(): Promise<{ calendars: CalendarDto[] }> {
+    return request<{ calendars: CalendarDto[] }>('/calendars');
+  },
+  update(id: string, payload: UpdateCalendarRequest): Promise<{ calendar: CalendarDto }> {
+    return request<{ calendar: CalendarDto }>(`/calendars/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const syncApi = {
+  trigger(payload: Partial<TriggerSyncRequest> = {}): Promise<SyncResultDto> {
+    return request<SyncResultDto>('/sync', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const eventsApi = {
+  list(params: {
+    start: string;
+    end: string;
+    tz: string;
+    calendarIds?: string[];
+  }): Promise<EventsListPayload> {
+    const qs = new URLSearchParams({
+      start: params.start,
+      end: params.end,
+      tz: params.tz,
+    });
+    if (params.calendarIds && params.calendarIds.length > 0) {
+      qs.set('calendarIds', params.calendarIds.join(','));
+    }
+    return request<EventsListPayload>(`/events?${qs.toString()}`);
+  },
+  create(payload: CreateEventRequest): Promise<MutateEventPayload> {
+    return request<MutateEventPayload>('/events', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  update(uid: string, payload: UpdateEventRequest): Promise<MutateEventPayload> {
+    return request<MutateEventPayload>(`/events/${encodeURIComponent(uid)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+  remove(uid: string, query: DeleteEventRequest): Promise<{ deleted: boolean; mode: string }> {
+    const qs = new URLSearchParams({ calendarId: query.calendarId });
+    if (query.etag) qs.set('etag', query.etag);
+    if (query.scope) qs.set('scope', query.scope);
+    if (query.recurrenceId) qs.set('recurrenceId', query.recurrenceId);
+    return request<{ deleted: boolean; mode: string }>(
+      `/events/${encodeURIComponent(uid)}?${qs.toString()}`,
+      { method: 'DELETE' },
+    );
+  },
+};
+
+export const todosApi = {
+  list(status: 'open' | 'completed' | 'all' = 'all'): Promise<{ todos: TodoDto[] }> {
+    const qs = new URLSearchParams({ status });
+    return request<{ todos: TodoDto[] }>(`/todos?${qs.toString()}`);
+  },
+  create(payload: CreateTodoRequest): Promise<{ todo: TodoDto }> {
+    return request<{ todo: TodoDto }>('/todos', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  update(uid: string, payload: UpdateTodoRequest): Promise<{ todo: TodoDto }> {
+    return request<{ todo: TodoDto }>(`/todos/${encodeURIComponent(uid)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+  remove(uid: string, query: DeleteTodoQuery): Promise<{ deleted: boolean }> {
+    const qs = new URLSearchParams({ calendarId: query.calendarId });
+    if (query.etag) qs.set('etag', query.etag);
+    return request<{ deleted: boolean }>(`/todos/${encodeURIComponent(uid)}?${qs.toString()}`, {
+      method: 'DELETE',
+    });
+  },
+  timeBlock(
+    uid: string,
+    payload: TimeBlockTodoRequest,
+  ): Promise<{
+    event: { objectId: string; uid: string; etag: string | null };
+    occurrence: EventOccurrenceDto | null;
+    todo: TodoDto;
+  }> {
+    return request(`/todos/${encodeURIComponent(uid)}/time-block`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+};
+
+export const conflictsApi = {
+  list(): Promise<{ conflicts: ConflictDto[] }> {
+    return request<{ conflicts: ConflictDto[] }>('/conflicts');
+  },
+  resolve(
+    objectId: string,
+    payload: ResolveConflictRequest,
+  ): Promise<{ resolved: boolean; objectId: string; resolution: string }> {
+    return request(`/conflicts/${encodeURIComponent(objectId)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+};

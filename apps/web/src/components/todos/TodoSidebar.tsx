@@ -1,0 +1,412 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import type {
+  CalendarDto,
+  CreateTodoRequest,
+  TodoDto,
+  UpdateTodoRequest,
+} from '@calvora/shared';
+import {
+  CalendarClock,
+  Check,
+  Clock,
+  Edit3,
+  Loader2,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { dateKeyToStartOfDayIso, formatDateKey, getZonedParts } from '../../lib/datetime';
+
+interface TodoSidebarProps {
+  todos: TodoDto[];
+  calendars: CalendarDto[];
+  timezone: string;
+  isLoading: boolean;
+  isCreating: boolean;
+  onCreateTodo: (payload: CreateTodoRequest) => void;
+  onUpdateTodo: (uid: string, payload: UpdateTodoRequest) => void;
+  onDeleteTodo: (params: { uid: string; calendarId: string; etag: string | null }) => void;
+  onQuickTimeBlock: (todo: TodoDto) => void;
+}
+
+type FilterTab = 'open' | 'completed' | 'all';
+
+function formatDueDate(dueAtUtc: number | null, timezone: string): string | null {
+  if (!dueAtUtc) return null;
+  const p = getZonedParts(dueAtUtc, timezone);
+  return formatDateKey(p.year, p.month, p.day);
+}
+
+export function TodoSidebar({
+  todos,
+  calendars,
+  timezone,
+  isLoading,
+  isCreating,
+  onCreateTodo,
+  onUpdateTodo,
+  onDeleteTodo,
+  onQuickTimeBlock,
+}: TodoSidebarProps) {
+  const todoCalendars = useMemo(
+    () => calendars.filter((c) => c.supportsVtodo && !c.readOnly),
+    [calendars],
+  );
+  const calendarsById = useMemo(
+    () => new Map(calendars.map((c) => [c.id, c])),
+    [calendars],
+  );
+
+  const [filter, setFilter] = useState<FilterTab>('open');
+  const [newSummary, setNewSummary] = useState('');
+  const [selectedCalId, setSelectedCalId] = useState('');
+  const [newEstimate, setNewEstimate] = useState(30);
+  const [editingUid, setEditingUid] = useState<string | null>(null);
+  const [editSummary, setEditSummary] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editEstimate, setEditEstimate] = useState(30);
+
+  const activeCalendarId = selectedCalId || todoCalendars[0]?.id || '';
+
+  const filteredTodos = useMemo(() => {
+    return todos
+      .filter((t) => {
+        if (filter === 'open') return t.status !== 'COMPLETED' && t.status !== 'CANCELLED';
+        if (filter === 'completed') return t.status === 'COMPLETED';
+        return true;
+      })
+      .sort((a, b) => {
+        const aDone = a.status === 'COMPLETED' ? 1 : 0;
+        const bDone = b.status === 'COMPLETED' ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        if (a.dueAtUtc && b.dueAtUtc) return a.dueAtUtc - b.dueAtUtc;
+        if (a.dueAtUtc) return -1;
+        if (b.dueAtUtc) return 1;
+        return a.summary.localeCompare(b.summary);
+      });
+  }, [todos, filter]);
+
+  const openCount = useMemo(
+    () => todos.filter((t) => t.status !== 'COMPLETED' && t.status !== 'CANCELLED').length,
+    [todos],
+  );
+
+  const handleAdd = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = newSummary.trim();
+    if (!trimmed || !activeCalendarId) return;
+    onCreateTodo({
+      calendarId: activeCalendarId,
+      summary: trimmed,
+      status: 'NEEDS-ACTION',
+      priority: 0,
+      estimatedMinutes: newEstimate,
+    });
+    setNewSummary('');
+  };
+
+  const handleToggleDone = (todo: TodoDto) => {
+    const nextDone = todo.status !== 'COMPLETED';
+    onUpdateTodo(todo.uid, {
+      calendarId: todo.calendarId,
+      etag: todo.etag,
+      status: nextDone ? 'COMPLETED' : 'NEEDS-ACTION',
+      percentComplete: nextDone ? 100 : 0,
+    });
+  };
+
+  const startEditing = (todo: TodoDto) => {
+    setEditingUid(todo.uid);
+    setEditSummary(todo.summary);
+    setEditDescription(todo.description ?? '');
+    setEditDueDate(formatDueDate(todo.dueAtUtc, timezone) ?? '');
+    setEditEstimate(todo.estimatedMinutes || 30);
+  };
+
+  const saveEdit = (todo: TodoDto) => {
+    const trimmed = editSummary.trim();
+    if (!trimmed) return;
+    onUpdateTodo(todo.uid, {
+      calendarId: todo.calendarId,
+      etag: todo.etag,
+      summary: trimmed,
+      description: editDescription.trim() ? editDescription.trim() : null,
+      due: editDueDate ? dateKeyToStartOfDayIso(editDueDate, timezone) : null,
+      estimatedMinutes: Math.max(5, Math.min(1440, editEstimate)),
+    });
+    setEditingUid(null);
+  };
+
+  return (
+    <aside className='w-80 border-l border-slate-200 bg-slate-50/70 flex flex-col shrink-0 min-h-0'>
+      <div className='px-4 py-3 border-b border-slate-200 bg-white flex items-center justify-between'>
+        <div>
+          <h2 className='text-sm font-semibold text-slate-900'>Tasks (VTODO)</h2>
+          <p className='text-[11px] text-slate-500'>{openCount} open</p>
+        </div>
+        <div className='inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]'>
+          {(['open', 'completed', 'all'] as const).map((tab) => (
+            <button
+              key={tab}
+              type='button'
+              onClick={() => setFilter(tab)}
+              className={
+                filter === tab
+                  ? 'px-2 py-0.5 rounded-md bg-white text-slate-900 font-medium shadow-sm capitalize'
+                  : 'px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 capitalize'
+              }
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {todoCalendars.length > 0 ? (
+        <form onSubmit={handleAdd} className='p-3 border-b border-slate-200 bg-white space-y-2'>
+          <div className='flex gap-1.5'>
+            <input
+              type='text'
+              value={newSummary}
+              onChange={(e) => setNewSummary(e.target.value)}
+              placeholder='Add a task...'
+              className='flex-1 min-w-0 px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+            />
+            <button
+              type='submit'
+              disabled={isCreating || !newSummary.trim()}
+              aria-label='Add task'
+              className='px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-xs font-medium inline-flex items-center'
+            >
+              {isCreating ? (
+                <Loader2 className='w-3.5 h-3.5 animate-spin' />
+              ) : (
+                <Plus className='w-4 h-4' />
+              )}
+            </button>
+          </div>
+          <div className='flex items-center gap-2 text-xs'>
+            {todoCalendars.length > 1 && (
+              <select
+                value={activeCalendarId}
+                onChange={(e) => setSelectedCalId(e.target.value)}
+                className='flex-1 min-w-0 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 text-[11px] text-slate-700'
+              >
+                {todoCalendars.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.displayName}
+                  </option>
+                ))}
+              </select>
+            )}
+            <label className='inline-flex items-center gap-1 text-[11px] text-slate-500 ml-auto'>
+              <Clock className='w-3 h-3' />
+              <select
+                value={newEstimate}
+                onChange={(e) => setNewEstimate(Number(e.target.value))}
+                className='px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-[11px] text-slate-700'
+              >
+                <option value={15}>15m</option>
+                <option value={30}>30m</option>
+                <option value={45}>45m</option>
+                <option value={60}>60m</option>
+                <option value={90}>90m</option>
+                <option value={120}>2h</option>
+              </select>
+            </label>
+          </div>
+        </form>
+      ) : (
+        <div className='p-3 border-b border-slate-200 bg-amber-50 text-xs text-amber-800'>
+          No writable VTODO calendar discovered on this server.
+        </div>
+      )}
+
+      <div className='flex-1 overflow-y-auto p-3 space-y-2'>
+        {isLoading && todos.length === 0 ? (
+          <div className='py-8 flex items-center justify-center text-xs text-slate-400 gap-2'>
+            <Loader2 className='w-4 h-4 animate-spin' />
+            Loading tasks...
+          </div>
+        ) : filteredTodos.length === 0 ? (
+          <div className='py-8 text-center text-xs text-slate-400'>
+            No {filter === 'all' ? '' : filter + ' '}tasks.
+          </div>
+        ) : (
+          filteredTodos.map((todo) => {
+            const cal = calendarsById.get(todo.calendarId);
+            const isDone = todo.status === 'COMPLETED';
+            const isReadOnly = Boolean(cal?.readOnly);
+            const dueLabel = formatDueDate(todo.dueAtUtc, timezone);
+            const isEditing = editingUid === todo.uid;
+            const isPending = todo.syncStatus.startsWith('pending_');
+
+            if (isEditing) {
+              return (
+                <div
+                  key={todo.id}
+                  className='rounded-xl bg-white border border-brand-300 shadow-sm p-2.5 space-y-2'
+                >
+                  <input
+                    type='text'
+                    value={editSummary}
+                    onChange={(e) => setEditSummary(e.target.value)}
+                    className='w-full px-2 py-1 text-xs font-medium rounded border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+                  />
+                  <textarea
+                    rows={2}
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    placeholder='Notes'
+                    className='w-full px-2 py-1 text-xs rounded border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+                  />
+                  <div className='grid grid-cols-2 gap-1.5'>
+                    <input
+                      type='date'
+                      value={editDueDate}
+                      onChange={(e) => setEditDueDate(e.target.value)}
+                      className='px-2 py-1 text-[11px] rounded border border-slate-300'
+                    />
+                    <input
+                      type='number'
+                      min={5}
+                      max={1440}
+                      step={5}
+                      value={editEstimate}
+                      onChange={(e) => setEditEstimate(Number(e.target.value))}
+                      className='px-2 py-1 text-[11px] rounded border border-slate-300'
+                      title='Estimated minutes'
+                    />
+                  </div>
+                  <div className='flex justify-end gap-1.5'>
+                    <button
+                      type='button'
+                      onClick={() => setEditingUid(null)}
+                      className='px-2 py-1 rounded text-[11px] text-slate-600 hover:bg-slate-100 inline-flex items-center gap-1'
+                    >
+                      <X className='w-3 h-3' />
+                      Cancel
+                    </button>
+                    <button
+                      type='button'
+                      onClick={() => saveEdit(todo)}
+                      className='px-2.5 py-1 rounded text-[11px] font-medium bg-brand-600 text-white hover:bg-brand-700'
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={todo.id}
+                className={
+                  'group rounded-xl bg-white border border-slate-200 p-2.5 shadow-sm hover:border-slate-300 transition-colors' +
+                  (isPending ? ' opacity-70' : '')
+                }
+              >
+                <div className='flex items-start gap-2'>
+                  <button
+                    type='button'
+                    disabled={isReadOnly}
+                    onClick={() => handleToggleDone(todo)}
+                    aria-label={isDone ? 'Mark task incomplete' : 'Mark task complete'}
+                    className={
+                      'mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ' +
+                      (isDone
+                        ? 'bg-emerald-500 border-emerald-500 text-white'
+                        : 'border-slate-300 hover:border-brand-500')
+                    }
+                  >
+                    {isDone && <Check className='w-3 h-3' strokeWidth={3} />}
+                  </button>
+
+                  <div className='flex-1 min-w-0'>
+                    <p
+                      className={
+                        isDone
+                          ? 'text-xs font-medium text-slate-400 line-through break-words'
+                          : 'text-xs font-medium text-slate-800 break-words'
+                      }
+                    >
+                      {todo.summary}
+                    </p>
+                    {todo.description && (
+                      <p className='mt-0.5 text-[11px] text-slate-500 line-clamp-2'>
+                        {todo.description}
+                      </p>
+                    )}
+                    <div className='mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500'>
+                      <span
+                        className='inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100'
+                        title='Estimated duration'
+                      >
+                        <Clock className='w-2.5 h-2.5' />
+                        {todo.estimatedMinutes}m
+                      </span>
+                      {dueLabel && (
+                        <span className='px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200'>
+                          Due {dueLabel}
+                        </span>
+                      )}
+                      {cal && (
+                        <span className='inline-flex items-center gap-1 truncate max-w-[110px]'>
+                          <span
+                            className='w-1.5 h-1.5 rounded-full shrink-0'
+                            style={{ backgroundColor: cal.color }}
+                          />
+                          <span className='truncate'>{cal.displayName}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {!isReadOnly && (
+                  <div className='mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-end gap-1 opacity-80 group-hover:opacity-100'>
+                    {!isDone && (
+                      <button
+                        type='button'
+                        onClick={() => onQuickTimeBlock(todo)}
+                        title='Schedule on calendar (time-block)'
+                        className='inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-brand-700 bg-brand-50 hover:bg-brand-100'
+                      >
+                        <CalendarClock className='w-3 h-3' />
+                        Time-block
+                      </button>
+                    )}
+                    <button
+                      type='button'
+                      onClick={() => startEditing(todo)}
+                      aria-label='Edit task'
+                      className='p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                    >
+                      <Edit3 className='w-3 h-3' />
+                    </button>
+                    <button
+                      type='button'
+                      onClick={() =>
+                        onDeleteTodo({
+                          uid: todo.uid,
+                          calendarId: todo.calendarId,
+                          etag: todo.etag,
+                        })
+                      }
+                      aria-label='Delete task'
+                      className='p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50'
+                    >
+                      <Trash2 className='w-3 h-3' />
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </aside>
+  );
+}

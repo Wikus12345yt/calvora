@@ -1,0 +1,582 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import type {
+  CalendarDto,
+  CreateEventRequest,
+  EventOccurrenceDto,
+  EventStatus,
+  RecurrenceEditScope,
+  UpdateEventRequest,
+} from '@calvora/shared';
+import { Calendar as CalendarIcon, Loader2, MapPin, Repeat, Trash2, X } from 'lucide-react';
+import {
+  addDaysToDateKey,
+  dateKeyToStartOfDayIso,
+  formatDateKey,
+  formatDateTimeInputValue,
+  getZonedParts,
+  parseDateTimeInputToIso,
+} from '../../lib/datetime';
+import {
+  buildRruleFromFormState,
+  parseRruleToFormState,
+  type RecurrenceFormState,
+  type RecurrencePreset,
+} from '../../lib/rrule';
+
+export interface EventModalDraft {
+  startIso: string;
+  endIso: string;
+  isAllDay: boolean;
+  summary?: string;
+  description?: string;
+  linkedTodoUid?: string | null;
+}
+
+interface EventModalProps {
+  isOpen: boolean;
+  mode: 'create' | 'edit';
+  calendars: CalendarDto[];
+  timezone: string;
+  initialEvent: EventOccurrenceDto | null;
+  initialDraft: EventModalDraft | null;
+  isSaving: boolean;
+  isDeleting: boolean;
+  errorMessage: string | null;
+  onClose: () => void;
+  onCreate: (input: CreateEventRequest) => void;
+  onUpdate: (uid: string, input: UpdateEventRequest) => void;
+  onDelete: (params: {
+    uid: string;
+    calendarId: string;
+    etag: string | null;
+    scope: RecurrenceEditScope;
+    recurrenceId: string | null;
+  }) => void;
+}
+
+const RECURRENCE_PRESETS: Array<{ value: RecurrencePreset; label: string }> = [
+  { value: 'none', label: 'Does not repeat' },
+  { value: 'DAILY', label: 'Daily' },
+  { value: 'WEEKLY', label: 'Weekly' },
+  { value: 'WEEKDAYS', label: 'Weekdays (Mon-Fri)' },
+  { value: 'MONTHLY', label: 'Monthly' },
+  { value: 'YEARLY', label: 'Yearly' },
+  { value: 'CUSTOM', label: 'Custom RRULE' },
+];
+
+function utcMsToDateKey(utcMs: number, tz: string): string {
+  const p = getZonedParts(utcMs, tz);
+  return formatDateKey(p.year, p.month, p.day);
+}
+
+export function EventModal({
+  isOpen,
+  mode,
+  calendars,
+  timezone,
+  initialEvent,
+  initialDraft,
+  isSaving,
+  isDeleting,
+  errorMessage,
+  onClose,
+  onCreate,
+  onUpdate,
+  onDelete,
+}: EventModalProps) {
+  const writableCalendars = calendars.filter((c) => c.supportsVevent && !c.readOnly);
+  const existingCalendar = initialEvent
+    ? calendars.find((c) => c.id === initialEvent.calendarId) ?? null
+    : null;
+  const isReadOnly = mode === 'edit' && Boolean(existingCalendar?.readOnly);
+
+  const [calendarId, setCalendarId] = useState<string>('');
+  const [summary, setSummary] = useState('');
+  const [isAllDay, setIsAllDay] = useState(false);
+  const [startDateTime, setStartDateTime] = useState('');
+  const [endDateTime, setEndDateTime] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [location, setLocation] = useState('');
+  const [description, setDescription] = useState('');
+  const [status, setStatus] = useState<EventStatus>('CONFIRMED');
+  const [recurrence, setRecurrence] = useState<RecurrenceFormState>({
+    preset: 'none',
+    interval: 1,
+    count: '',
+    customRrule: '',
+  });
+  const [scope, setScope] = useState<RecurrenceEditScope>('all');
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setValidationError(null);
+    setScope('all');
+
+    if (mode === 'edit' && initialEvent) {
+      setCalendarId(initialEvent.calendarId);
+      setSummary(initialEvent.summary);
+      setIsAllDay(initialEvent.isAllDay);
+      setStartDateTime(formatDateTimeInputValue(initialEvent.startUtcMs, timezone));
+      setEndDateTime(formatDateTimeInputValue(initialEvent.endUtcMs, timezone));
+      const startDk = utcMsToDateKey(initialEvent.startUtcMs, timezone);
+      const endDk = utcMsToDateKey(
+        Math.max(initialEvent.startUtcMs, initialEvent.endUtcMs - 1),
+        timezone,
+      );
+      setStartDate(startDk);
+      setEndDate(endDk);
+      setLocation(initialEvent.location ?? '');
+      setDescription(initialEvent.description ?? '');
+      const s = initialEvent.status;
+      setStatus(s === 'TENTATIVE' || s === 'CANCELLED' ? s : 'CONFIRMED');
+      setRecurrence(parseRruleToFormState(initialEvent.rrule));
+      return;
+    }
+
+    const defaultCalId = writableCalendars[0]?.id ?? calendars[0]?.id ?? '';
+    setCalendarId(defaultCalId);
+    setSummary(initialDraft?.summary ?? '');
+    setDescription(initialDraft?.description ?? '');
+    setLocation('');
+    setStatus('CONFIRMED');
+    setRecurrence({ preset: 'none', interval: 1, count: '', customRrule: '' });
+
+    const nowMs = Date.now();
+    const startMs = initialDraft ? Date.parse(initialDraft.startIso) : nowMs;
+    const endMs = initialDraft ? Date.parse(initialDraft.endIso) : nowMs + 60 * 60_000;
+    const draftAllDay = Boolean(initialDraft?.isAllDay);
+    setIsAllDay(draftAllDay);
+    setStartDateTime(formatDateTimeInputValue(startMs, timezone));
+    setEndDateTime(formatDateTimeInputValue(endMs, timezone));
+    const startDk = utcMsToDateKey(startMs, timezone);
+    const endDk = draftAllDay
+      ? utcMsToDateKey(Math.max(startMs, endMs - 1), timezone)
+      : utcMsToDateKey(endMs, timezone);
+    setStartDate(startDk);
+    setEndDate(endDk);
+  }, [isOpen, mode, initialEvent, initialDraft, timezone, calendars]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+
+    const trimmedSummary = summary.trim();
+    if (!trimmedSummary) {
+      setValidationError('Event title is required.');
+      return;
+    }
+    if (!calendarId) {
+      setValidationError('Please select a calendar.');
+      return;
+    }
+
+    let startIso: string;
+    let endIso: string;
+    if (isAllDay) {
+      if (!startDate || !endDate) {
+        setValidationError('Start and end dates are required.');
+        return;
+      }
+      startIso = dateKeyToStartOfDayIso(startDate, timezone);
+      const exclusiveEndKey = addDaysToDateKey(endDate, 1);
+      endIso = dateKeyToStartOfDayIso(exclusiveEndKey, timezone);
+    } else {
+      if (!startDateTime || !endDateTime) {
+        setValidationError('Start and end times are required.');
+        return;
+      }
+      startIso = parseDateTimeInputToIso(startDateTime, timezone);
+      endIso = parseDateTimeInputToIso(endDateTime, timezone);
+    }
+
+    if (Date.parse(endIso) <= Date.parse(startIso)) {
+      setValidationError('End time must be after start time.');
+      return;
+    }
+
+    const rruleValue = buildRruleFromFormState(recurrence);
+
+    if (mode === 'create') {
+      onCreate({
+        calendarId,
+        summary: trimmedSummary,
+        start: startIso,
+        end: endIso,
+        isAllDay,
+        timezone,
+        location: location.trim() ? location.trim() : null,
+        description: description.trim() ? description.trim() : null,
+        status,
+        rrule: rruleValue,
+        linkedTodoUid: initialDraft?.linkedTodoUid ?? null,
+      });
+      return;
+    }
+
+    if (initialEvent) {
+      onUpdate(initialEvent.uid, {
+        calendarId: initialEvent.calendarId,
+        etag: initialEvent.etag,
+        scope: initialEvent.isRecurring ? scope : 'all',
+        recurrenceId: initialEvent.isRecurring
+          ? initialEvent.recurrenceId ?? initialEvent.start
+          : null,
+        summary: trimmedSummary,
+        start: startIso,
+        end: endIso,
+        isAllDay,
+        timezone,
+        location: location.trim() ? location.trim() : null,
+        description: description.trim() ? description.trim() : null,
+        status,
+        rrule: scope === 'this' ? undefined : rruleValue,
+      });
+    }
+  };
+
+  const handleDeleteClick = () => {
+    if (!initialEvent) return;
+    onDelete({
+      uid: initialEvent.uid,
+      calendarId: initialEvent.calendarId,
+      etag: initialEvent.etag,
+      scope: initialEvent.isRecurring ? scope : 'all',
+      recurrenceId: initialEvent.isRecurring
+        ? initialEvent.recurrenceId ?? initialEvent.start
+        : null,
+    });
+  };
+
+  const combinedError = validationError ?? errorMessage;
+
+  return (
+    <div
+      role='dialog'
+      aria-modal='true'
+      aria-label={mode === 'create' ? 'Create event' : 'Edit event'}
+      className='fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4'
+      onClick={onClose}
+    >
+      <div
+        className='w-full max-w-lg rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden'
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className='flex items-center justify-between px-5 py-3.5 border-b border-slate-100'>
+          <h3 className='text-sm font-semibold text-slate-900'>
+            {mode === 'create'
+              ? 'New Event'
+              : isReadOnly
+                ? 'Event Details (Read-only)'
+                : 'Edit Event'}
+          </h3>
+          <button
+            type='button'
+            onClick={onClose}
+            aria-label='Close modal'
+            className='p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100'
+          >
+            <X className='w-4 h-4' />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className='p-5 space-y-4 max-h-[80vh] overflow-y-auto'>
+          <div>
+            <input
+              type='text'
+              autoFocus
+              disabled={isReadOnly}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder='Add title'
+              className='w-full text-base font-medium text-slate-900 placeholder:text-slate-400 border-b border-slate-200 pb-2 focus:outline-none focus:border-brand-600 disabled:bg-transparent'
+            />
+          </div>
+
+          {mode === 'edit' && initialEvent?.isRecurring && !isReadOnly && (
+            <div className='rounded-lg bg-slate-50 border border-slate-200 p-2.5 flex items-center justify-between gap-2 text-xs'>
+              <span className='font-medium text-slate-700'>Apply changes to:</span>
+              <div className='inline-flex rounded-md border border-slate-200 bg-white p-0.5'>
+                <button
+                  type='button'
+                  onClick={() => setScope('this')}
+                  className={
+                    scope === 'this'
+                      ? 'px-2.5 py-1 rounded text-xs font-medium bg-brand-600 text-white'
+                      : 'px-2.5 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900'
+                  }
+                >
+                  This event
+                </button>
+                <button
+                  type='button'
+                  onClick={() => setScope('all')}
+                  className={
+                    scope === 'all'
+                      ? 'px-2.5 py-1 rounded text-xs font-medium bg-brand-600 text-white'
+                      : 'px-2.5 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900'
+                  }
+                >
+                  Entire series
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
+            <div>
+              <label className='block text-xs font-medium text-slate-600 mb-1'>
+                <span className='inline-flex items-center gap-1'>
+                  <CalendarIcon className='w-3.5 h-3.5 text-slate-400' />
+                  Calendar
+                </span>
+              </label>
+              <select
+                disabled={mode === 'edit' || isReadOnly}
+                value={calendarId}
+                onChange={(e) => setCalendarId(e.target.value)}
+                className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white disabled:bg-slate-50 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
+              >
+                {(mode === 'create' ? writableCalendars : calendars).map((cal) => (
+                  <option key={cal.id} value={cal.id}>
+                    {cal.displayName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className='block text-xs font-medium text-slate-600 mb-1'>Status</label>
+              <select
+                disabled={isReadOnly}
+                value={status}
+                onChange={(e) => setStatus(e.target.value as EventStatus)}
+                className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500'
+              >
+                <option value='CONFIRMED'>Confirmed</option>
+                <option value='TENTATIVE'>Tentative</option>
+                <option value='CANCELLED'>Cancelled</option>
+              </select>
+            </div>
+          </div>
+
+          <div className='space-y-2'>
+            <label className='inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer'>
+              <input
+                type='checkbox'
+                disabled={isReadOnly}
+                checked={isAllDay}
+                onChange={(e) => setIsAllDay(e.target.checked)}
+                className='rounded border-slate-300 text-brand-600 focus:ring-brand-500'
+              />
+              All-day event
+              <span className='text-slate-400 font-normal'>({timezone})</span>
+            </label>
+
+            {isAllDay ? (
+              <div className='grid grid-cols-2 gap-3'>
+                <div>
+                  <label className='block text-[11px] font-medium text-slate-500 mb-1'>
+                    Start date
+                  </label>
+                  <input
+                    type='date'
+                    disabled={isReadOnly}
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+                  />
+                </div>
+                <div>
+                  <label className='block text-[11px] font-medium text-slate-500 mb-1'>
+                    End date
+                  </label>
+                  <input
+                    type='date'
+                    disabled={isReadOnly}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
+                <div>
+                  <label className='block text-[11px] font-medium text-slate-500 mb-1'>Start</label>
+                  <input
+                    type='datetime-local'
+                    disabled={isReadOnly}
+                    value={startDateTime}
+                    onChange={(e) => setStartDateTime(e.target.value)}
+                    className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+                  />
+                </div>
+                <div>
+                  <label className='block text-[11px] font-medium text-slate-500 mb-1'>End</label>
+                  <input
+                    type='datetime-local'
+                    disabled={isReadOnly}
+                    value={endDateTime}
+                    onChange={(e) => setEndDateTime(e.target.value)}
+                    className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {!(mode === 'edit' && scope === 'this') && (
+            <div className='space-y-2'>
+              <label className='block text-xs font-medium text-slate-600'>
+                <span className='inline-flex items-center gap-1'>
+                  <Repeat className='w-3.5 h-3.5 text-slate-400' />
+                  Recurrence
+                </span>
+              </label>
+              <div className='grid grid-cols-1 sm:grid-cols-3 gap-2'>
+                <select
+                  disabled={isReadOnly}
+                  value={recurrence.preset}
+                  onChange={(e) =>
+                    setRecurrence((prev) => ({
+                      ...prev,
+                      preset: e.target.value as RecurrencePreset,
+                    }))
+                  }
+                  className='sm:col-span-2 px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500'
+                >
+                  {RECURRENCE_PRESETS.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+
+                {recurrence.preset !== 'none' && recurrence.preset !== 'CUSTOM' && (
+                  <input
+                    type='number'
+                    min={1}
+                    max={999}
+                    disabled={isReadOnly}
+                    value={recurrence.count}
+                    onChange={(e) =>
+                      setRecurrence((prev) => ({ ...prev, count: e.target.value }))
+                    }
+                    placeholder='Count (forever)'
+                    className='px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+                  />
+                )}
+              </div>
+
+              {recurrence.preset === 'CUSTOM' && (
+                <input
+                  type='text'
+                  disabled={isReadOnly}
+                  value={recurrence.customRrule}
+                  onChange={(e) =>
+                    setRecurrence((prev) => ({ ...prev, customRrule: e.target.value }))
+                  }
+                  placeholder='FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=10'
+                  className='w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+                />
+              )}
+            </div>
+          )}
+
+          <div>
+            <label className='block text-xs font-medium text-slate-600 mb-1'>
+              <span className='inline-flex items-center gap-1'>
+                <MapPin className='w-3.5 h-3.5 text-slate-400' />
+                Location
+              </span>
+            </label>
+            <input
+              type='text'
+              disabled={isReadOnly}
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder='Add location or meeting link'
+              className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
+            />
+          </div>
+
+          <div>
+            <label className='block text-xs font-medium text-slate-600 mb-1'>Description</label>
+            <textarea
+              rows={3}
+              disabled={isReadOnly}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder='Add notes'
+              className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y'
+            />
+          </div>
+
+          {combinedError && (
+            <div
+              role='alert'
+              className='rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700'
+            >
+              {combinedError}
+            </div>
+          )}
+
+          <div className='flex items-center justify-between pt-2 border-t border-slate-100'>
+            <div>
+              {mode === 'edit' && !isReadOnly && (
+                <button
+                  type='button'
+                  onClick={handleDeleteClick}
+                  disabled={isDeleting || isSaving}
+                  className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50'
+                >
+                  {isDeleting ? (
+                    <Loader2 className='w-3.5 h-3.5 animate-spin' />
+                  ) : (
+                    <Trash2 className='w-3.5 h-3.5' />
+                  )}
+                  {initialEvent?.isRecurring && scope === 'this'
+                    ? 'Delete occurrence'
+                    : 'Delete'}
+                </button>
+              )}
+            </div>
+
+            <div className='flex items-center gap-2'>
+              <button
+                type='button'
+                onClick={onClose}
+                className='px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100'
+              >
+                Cancel
+              </button>
+              {!isReadOnly && (
+                <button
+                  type='submit'
+                  disabled={isSaving || isDeleting}
+                  className='inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-medium bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-60'
+                >
+                  {isSaving && <Loader2 className='w-3.5 h-3.5 animate-spin' />}
+                  {mode === 'create' ? 'Create Event' : 'Save Changes'}
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

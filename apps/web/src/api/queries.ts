@@ -1,0 +1,535 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  CalendarDto,
+  ConnectRequest,
+  CreateEventRequest,
+  CreateTodoRequest,
+  DeleteEventRequest,
+  DeleteTodoQuery,
+  EventOccurrenceDto,
+  ResolveConflictRequest,
+  TimeBlockTodoRequest,
+  TodoDto,
+  TriggerSyncRequest,
+  UpdateCalendarRequest,
+  UpdateEventRequest,
+  UpdatePreferencesRequest,
+  UpdateTodoRequest,
+} from '@calvora/shared';
+import {
+  ApiClientError,
+  authApi,
+  calendarsApi,
+  conflictsApi,
+  eventsApi,
+  syncApi,
+  todosApi,
+  type AuthSessionPayload,
+  type EventsListPayload,
+} from './client';
+
+export const queryKeys = {
+  session: ['session'] as const,
+  calendars: ['calendars'] as const,
+  eventsAll: ['events'] as const,
+  events: (start: string, end: string, tz: string, calendarIdsKey: string) =>
+    ['events', { start, end, tz, calendarIdsKey }] as const,
+  todosAll: ['todos'] as const,
+  todos: (status: 'open' | 'completed' | 'all') => ['todos', { status }] as const,
+  conflicts: ['conflicts'] as const,
+};
+
+export function useSessionQuery() {
+  return useQuery({
+    queryKey: queryKeys.session,
+    queryFn: async () => {
+      try {
+        return await authApi.getSession();
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 401) {
+          return null;
+        }
+        throw err;
+      }
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useConnectMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ConnectRequest) => authApi.connect(payload),
+    onSuccess: (data) => {
+      qc.setQueryData<AuthSessionPayload | null>(queryKeys.session, {
+        session: data.session,
+        account: data.account,
+      });
+      qc.setQueryData<{ calendars: CalendarDto[] }>(queryKeys.calendars, {
+        calendars: data.calendars,
+      });
+      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+    },
+  });
+}
+
+export function useLogoutMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => authApi.logout(),
+    onSuccess: () => {
+      qc.setQueryData<AuthSessionPayload | null>(queryKeys.session, null);
+      qc.removeQueries({ queryKey: queryKeys.calendars });
+      qc.removeQueries({ queryKey: queryKeys.eventsAll });
+      qc.removeQueries({ queryKey: queryKeys.todosAll });
+      qc.removeQueries({ queryKey: queryKeys.conflicts });
+    },
+  });
+}
+
+export function useUpdatePreferencesMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UpdatePreferencesRequest) => authApi.updatePreferences(payload),
+    onMutate: async (payload) => {
+      await qc.cancelQueries({ queryKey: queryKeys.session });
+      const prev = qc.getQueryData<AuthSessionPayload | null>(queryKeys.session);
+      if (prev) {
+        qc.setQueryData<AuthSessionPayload | null>(queryKeys.session, {
+          ...prev,
+          session: {
+            ...prev.session,
+            ...(payload.userTimezone ? { userTimezone: payload.userTimezone } : {}),
+            ...(payload.defaultView ? { defaultView: payload.defaultView } : {}),
+          },
+        });
+      }
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev !== undefined) {
+        qc.setQueryData(queryKeys.session, ctx.prev);
+      }
+    },
+    onSuccess: (data) => {
+      qc.setQueryData<AuthSessionPayload | null>(queryKeys.session, (cur) =>
+        cur ? { ...cur, session: data.session } : cur,
+      );
+    },
+  });
+}
+
+export function useCalendarsQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.calendars,
+    queryFn: () => calendarsApi.list(),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useUpdateCalendarMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: UpdateCalendarRequest }) =>
+      calendarsApi.update(id, payload),
+    onMutate: async ({ id, payload }) => {
+      await qc.cancelQueries({ queryKey: queryKeys.calendars });
+      const prev = qc.getQueryData<{ calendars: CalendarDto[] }>(queryKeys.calendars);
+      if (prev) {
+        qc.setQueryData<{ calendars: CalendarDto[] }>(queryKeys.calendars, {
+          calendars: prev.calendars.map((cal) => (cal.id === id ? { ...cal, ...payload } : cal)),
+        });
+      }
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) {
+        qc.setQueryData(queryKeys.calendars, ctx.prev);
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.calendars });
+      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
+    },
+  });
+}
+
+export function useEventsQuery(
+  start: string,
+  end: string,
+  tz: string,
+  calendarIds: string[],
+  enabled: boolean,
+) {
+  const calendarIdsKey = [...calendarIds].sort().join(',');
+  return useQuery({
+    queryKey: queryKeys.events(start, end, tz, calendarIdsKey),
+    queryFn: () =>
+      eventsApi.list({
+        start,
+        end,
+        tz,
+        calendarIds,
+      }),
+    enabled: enabled && calendarIds.length > 0,
+    placeholderData: (prev) => prev,
+    staleTime: 15_000,
+  });
+}
+
+export function useCreateEventMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateEventRequest) => eventsApi.create(payload),
+    onMutate: async (payload) => {
+      await qc.cancelQueries({ queryKey: queryKeys.eventsAll });
+      const snapshots = qc.getQueriesData<EventsListPayload>({ queryKey: queryKeys.eventsAll });
+      const tempId = `optimistic-${Date.now()}`;
+      const startUtcMs = Date.parse(payload.start);
+      const endUtcMs = Date.parse(payload.end);
+      const optimisticOccurrence: EventOccurrenceDto = {
+        id: tempId,
+        objectId: tempId,
+        calendarId: payload.calendarId,
+        uid: tempId,
+        etag: null,
+        syncStatus: 'pending_create',
+        summary: payload.summary,
+        description: payload.description ?? null,
+        location: payload.location ?? null,
+        status: payload.status ?? 'CONFIRMED',
+        isAllDay: payload.isAllDay ?? false,
+        timezone: payload.timezone ?? 'UTC',
+        start: payload.start,
+        end: payload.end,
+        startUtcMs,
+        endUtcMs,
+        isRecurring: Boolean(payload.rrule),
+        recurrenceId: null,
+        rrule: payload.rrule ?? null,
+        linkedTodoUid: payload.linkedTodoUid ?? null,
+      };
+
+      for (const [key, data] of snapshots) {
+        if (!data) continue;
+        qc.setQueryData<EventsListPayload>(key, {
+          ...data,
+          occurrences: [...data.occurrences, optimisticOccurrence].sort(
+            (a, b) => a.startUtcMs - b.startUtcMs,
+          ),
+        });
+      }
+
+      return { snapshots };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.snapshots) {
+        for (const [key, data] of ctx.snapshots) {
+          qc.setQueryData(key, data);
+        }
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+    },
+  });
+}
+
+export function useUpdateEventMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ uid, payload }: { uid: string; payload: UpdateEventRequest }) =>
+      eventsApi.update(uid, payload),
+    onMutate: async ({ uid, payload }) => {
+      await qc.cancelQueries({ queryKey: queryKeys.eventsAll });
+      const snapshots = qc.getQueriesData<EventsListPayload>({ queryKey: queryKeys.eventsAll });
+
+      for (const [key, data] of snapshots) {
+        if (!data) continue;
+        qc.setQueryData<EventsListPayload>(key, {
+          ...data,
+          occurrences: data.occurrences.map((occ) => {
+            if (occ.uid !== uid || occ.calendarId !== payload.calendarId) return occ;
+            if (
+              payload.scope === 'this' &&
+              payload.recurrenceId &&
+              occ.recurrenceId !== payload.recurrenceId
+            ) {
+              return occ;
+            }
+            const nextStart = payload.start ?? occ.start;
+            const nextEnd = payload.end ?? occ.end;
+            return {
+              ...occ,
+              summary: payload.summary ?? occ.summary,
+              description:
+                payload.description !== undefined ? payload.description : occ.description,
+              location: payload.location !== undefined ? payload.location : occ.location,
+              status: payload.status !== undefined ? payload.status : occ.status,
+              isAllDay: payload.isAllDay ?? occ.isAllDay,
+              timezone: payload.timezone ?? occ.timezone,
+              rrule: payload.rrule !== undefined ? payload.rrule : occ.rrule,
+              isRecurring:
+                payload.rrule !== undefined ? Boolean(payload.rrule) : occ.isRecurring,
+              start: nextStart,
+              end: nextEnd,
+              startUtcMs: Date.parse(nextStart),
+              endUtcMs: Date.parse(nextEnd),
+              syncStatus: 'pending_update',
+            };
+          }),
+        });
+      }
+
+      return { snapshots };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.snapshots) {
+        for (const [key, data] of ctx.snapshots) {
+          qc.setQueryData(key, data);
+        }
+      }
+      if (err instanceof ApiClientError && err.status === 409) {
+        void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+    },
+  });
+}
+
+export function useDeleteEventMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ uid, query }: { uid: string; query: DeleteEventRequest }) =>
+      eventsApi.remove(uid, query),
+    onMutate: async ({ uid, query }) => {
+      await qc.cancelQueries({ queryKey: queryKeys.eventsAll });
+      const snapshots = qc.getQueriesData<EventsListPayload>({ queryKey: queryKeys.eventsAll });
+
+      for (const [key, data] of snapshots) {
+        if (!data) continue;
+        qc.setQueryData<EventsListPayload>(key, {
+          ...data,
+          occurrences: data.occurrences.filter((occ) => {
+            if (occ.uid !== uid || occ.calendarId !== query.calendarId) return true;
+            if (query.scope === 'this' && query.recurrenceId) {
+              return occ.recurrenceId !== query.recurrenceId;
+            }
+            return false;
+          }),
+        });
+      }
+
+      return { snapshots };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.snapshots) {
+        for (const [key, data] of ctx.snapshots) {
+          qc.setQueryData(key, data);
+        }
+      }
+      if (err instanceof ApiClientError && err.status === 409) {
+        void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+    },
+  });
+}
+
+export function useTodosQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.todos('all'),
+    queryFn: () => todosApi.list('all'),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useCreateTodoMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateTodoRequest) => todosApi.create(payload),
+    onMutate: async (payload) => {
+      await qc.cancelQueries({ queryKey: queryKeys.todosAll });
+      const prev = qc.getQueryData<{ todos: TodoDto[] }>(queryKeys.todos('all'));
+      if (prev) {
+        const tempId = `optimistic-todo-${Date.now()}`;
+        const optimisticTodo: TodoDto = {
+          id: tempId,
+          objectId: tempId,
+          calendarId: payload.calendarId,
+          uid: tempId,
+          etag: null,
+          syncStatus: 'pending_create',
+          summary: payload.summary,
+          description: payload.description ?? null,
+          status: payload.status ?? 'NEEDS-ACTION',
+          priority: payload.priority ?? 0,
+          percentComplete: payload.status === 'COMPLETED' ? 100 : 0,
+          due: payload.due ?? null,
+          dueAtUtc: payload.due ? Date.parse(payload.due) : null,
+          dtstartUtc: null,
+          completedAtUtc: null,
+          estimatedMinutes: payload.estimatedMinutes ?? 30,
+          categories: payload.categories ?? [],
+        };
+        qc.setQueryData<{ todos: TodoDto[] }>(queryKeys.todos('all'), {
+          todos: [optimisticTodo, ...prev.todos],
+        });
+      }
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) {
+        qc.setQueryData(queryKeys.todos('all'), ctx.prev);
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
+    },
+  });
+}
+
+export function useUpdateTodoMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ uid, payload }: { uid: string; payload: UpdateTodoRequest }) =>
+      todosApi.update(uid, payload),
+    onMutate: async ({ uid, payload }) => {
+      await qc.cancelQueries({ queryKey: queryKeys.todosAll });
+      const prev = qc.getQueryData<{ todos: TodoDto[] }>(queryKeys.todos('all'));
+      if (prev) {
+        qc.setQueryData<{ todos: TodoDto[] }>(queryKeys.todos('all'), {
+          todos: prev.todos.map((t) => {
+            if (t.uid !== uid || t.calendarId !== payload.calendarId) return t;
+            const nextStatus = payload.status ?? t.status;
+            const nextDue = payload.due !== undefined ? payload.due : t.due;
+            return {
+              ...t,
+              summary: payload.summary ?? t.summary,
+              description:
+                payload.description !== undefined ? payload.description : t.description,
+              status: nextStatus,
+              priority: payload.priority ?? t.priority,
+              percentComplete:
+                payload.percentComplete ??
+                (nextStatus === 'COMPLETED'
+                  ? 100
+                  : nextStatus === 'NEEDS-ACTION'
+                    ? 0
+                    : t.percentComplete),
+              due: nextDue,
+              dueAtUtc: nextDue ? Date.parse(nextDue) : null,
+              completedAtUtc: nextStatus === 'COMPLETED' ? Date.now() : null,
+              estimatedMinutes: payload.estimatedMinutes ?? t.estimatedMinutes,
+              categories: payload.categories ?? t.categories,
+              syncStatus: 'pending_update',
+            };
+          }),
+        });
+      }
+      return { prev };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prev) {
+        qc.setQueryData(queryKeys.todos('all'), ctx.prev);
+      }
+      if (err instanceof ApiClientError && err.status === 409) {
+        void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+    },
+  });
+}
+
+export function useDeleteTodoMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ uid, query }: { uid: string; query: DeleteTodoQuery }) =>
+      todosApi.remove(uid, query),
+    onMutate: async ({ uid, query }) => {
+      await qc.cancelQueries({ queryKey: queryKeys.todosAll });
+      const prev = qc.getQueryData<{ todos: TodoDto[] }>(queryKeys.todos('all'));
+      if (prev) {
+        qc.setQueryData<{ todos: TodoDto[] }>(queryKeys.todos('all'), {
+          todos: prev.todos.filter((t) => !(t.uid === uid && t.calendarId === query.calendarId)),
+        });
+      }
+      return { prev };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prev) {
+        qc.setQueryData(queryKeys.todos('all'), ctx.prev);
+      }
+      if (err instanceof ApiClientError && err.status === 409) {
+        void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+      }
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+    },
+  });
+}
+
+export function useTimeBlockTodoMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ uid, payload }: { uid: string; payload: TimeBlockTodoRequest }) =>
+      todosApi.timeBlock(uid, payload),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
+    },
+  });
+}
+
+export function useConflictsQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.conflicts,
+    queryFn: () => conflictsApi.list(),
+    enabled,
+    staleTime: 15_000,
+  });
+}
+
+export function useResolveConflictMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ objectId, payload }: { objectId: string; payload: ResolveConflictRequest }) =>
+      conflictsApi.resolve(objectId, payload),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
+    },
+  });
+}
+
+export function useSyncMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: Partial<TriggerSyncRequest> = {}) => syncApi.trigger(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.session });
+      void qc.invalidateQueries({ queryKey: queryKeys.calendars });
+      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+    },
+  });
+}

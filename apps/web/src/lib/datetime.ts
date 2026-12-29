@@ -1,0 +1,418 @@
+export interface ZonedDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  weekday: number; // 0=Mon .. 6=Sun
+}
+
+export const COMMON_TIMEZONES: readonly string[] = [
+  'UTC',
+  'Europe/Warsaw',
+  'Europe/Berlin',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Prague',
+  'Europe/Rome',
+  'Europe/Madrid',
+  'Europe/Amsterdam',
+  'Europe/Zurich',
+  'Europe/Kyiv',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Toronto',
+  'America/Sao_Paulo',
+  'Asia/Tokyo',
+  'Asia/Seoul',
+  'Asia/Singapore',
+  'Asia/Kolkata',
+  'Asia/Dubai',
+  'Australia/Sydney',
+  'Pacific/Auckland',
+] as const;
+
+const WEEKDAY_MAP: Record<string, number> = {
+  Mon: 0,
+  Tue: 1,
+  Wed: 2,
+  Thu: 3,
+  Fri: 4,
+  Sat: 5,
+  Sun: 6,
+};
+
+export function isValidTimezone(tz: string): boolean {
+  try {
+    Intl.DateTimeFormat('en-US', { timeZone: tz }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function detectBrowserTimezone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && isValidTimezone(tz)) return tz;
+  } catch {
+    // ignore
+  }
+  return 'UTC';
+}
+
+export function getTimezoneOptions(currentTz?: string): string[] {
+  const set = new Set<string>(COMMON_TIMEZONES);
+  set.add(detectBrowserTimezone());
+  if (currentTz && isValidTimezone(currentTz)) {
+    set.add(currentTz);
+  }
+  return Array.from(set);
+}
+
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getPartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  const safeTz = isValidTimezone(timeZone) ? timeZone : 'UTC';
+  let fmt = formatterCache.get(safeTz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    formatterCache.set(safeTz, fmt);
+  }
+  return fmt;
+}
+
+export function getZonedParts(input: Date | number, timeZone: string): ZonedDateParts {
+  const date = typeof input === 'number' ? new Date(input) : input;
+  const parts = getPartsFormatter(timeZone).formatToParts(date);
+  let year = 1970;
+  let month = 1;
+  let day = 1;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  let weekday = 0;
+
+  for (const part of parts) {
+    switch (part.type) {
+      case 'year':
+        year = Number.parseInt(part.value, 10);
+        break;
+      case 'month':
+        month = Number.parseInt(part.value, 10);
+        break;
+      case 'day':
+        day = Number.parseInt(part.value, 10);
+        break;
+      case 'hour':
+        hour = Number.parseInt(part.value, 10) % 24;
+        break;
+      case 'minute':
+        minute = Number.parseInt(part.value, 10);
+        break;
+      case 'second':
+        second = Number.parseInt(part.value, 10);
+        break;
+      case 'weekday':
+        weekday = WEEKDAY_MAP[part.value] ?? 0;
+        break;
+    }
+  }
+
+  return { year, month, day, hour, minute, second, weekday };
+}
+
+export function zonedDateTimeToUtcMs(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string,
+  second = 0,
+): number {
+  const targetAsUtc = Date.UTC(year, month - 1, day, hour, minute, second);
+  let guess = targetAsUtc;
+
+  for (let i = 0; i < 3; i += 1) {
+    const p = getZonedParts(guess, timeZone);
+    const actualAsUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    const diff = targetAsUtc - actualAsUtc;
+    if (diff === 0) break;
+    guess += diff;
+  }
+
+  return guess;
+}
+
+export function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+export function formatDateKey(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`;
+}
+
+export function parseDateKey(dateKey: string): { year: number; month: number; day: number } {
+  const [y, m, d] = dateKey.split('-').map((s) => Number.parseInt(s, 10));
+  return { year: y || 1970, month: m || 1, day: d || 1 };
+}
+
+export function getTodayDateKey(timeZone: string, nowMs = Date.now()): string {
+  const p = getZonedParts(nowMs, timeZone);
+  return formatDateKey(p.year, p.month, p.day);
+}
+
+export function addDaysToDateKey(dateKey: string, deltaDays: number): string {
+  const { year, month, day } = parseDateKey(dateKey);
+  const dt = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  return formatDateKey(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+
+export function addMonthsToDateKey(dateKey: string, deltaMonths: number): string {
+  const { year, month, day } = parseDateKey(dateKey);
+  const targetMonthIndex = month - 1 + deltaMonths;
+  const targetYear = year + Math.floor(targetMonthIndex / 12);
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const lastDayOfTarget = new Date(Date.UTC(targetYear, normalizedMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfTarget);
+  return formatDateKey(targetYear, normalizedMonth + 1, clampedDay);
+}
+
+export function getWeekdayForDateKey(dateKey: string): number {
+  const { year, month, day } = parseDateKey(dateKey);
+  const jsDay = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return (jsDay + 6) % 7;
+}
+
+export function getStartOfWeekDateKey(dateKey: string): string {
+  return addDaysToDateKey(dateKey, -getWeekdayForDateKey(dateKey));
+}
+
+export function getWeekDateKeys(anchorDateKey: string): string[] {
+  const monday = getStartOfWeekDateKey(anchorDateKey);
+  return Array.from({ length: 7 }, (_, i) => addDaysToDateKey(monday, i));
+}
+
+export function getMonthGridDateKeys(anchorDateKey: string): string[] {
+  const { year, month } = parseDateKey(anchorDateKey);
+  const firstOfMonth = formatDateKey(year, month, 1);
+  const gridStart = getStartOfWeekDateKey(firstOfMonth);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const firstWeekday = getWeekdayForDateKey(firstOfMonth);
+  const totalCells = firstWeekday + daysInMonth > 35 ? 42 : 35;
+  return Array.from({ length: totalCells }, (_, i) => addDaysToDateKey(gridStart, i));
+}
+
+export function getDayBoundsUtcMs(dateKey: string, timeZone: string): { startMs: number; endMs: number } {
+  const { year, month, day } = parseDateKey(dateKey);
+  const next = parseDateKey(addDaysToDateKey(dateKey, 1));
+  return {
+    startMs: zonedDateTimeToUtcMs(year, month, day, 0, 0, timeZone),
+    endMs: zonedDateTimeToUtcMs(next.year, next.month, next.day, 0, 0, timeZone),
+  };
+}
+
+export function getViewRange(
+  view: 'day' | 'week' | 'month',
+  anchorDateKey: string,
+  timeZone: string,
+): { startIso: string; endIso: string; startMs: number; endMs: number; visibleDays: string[] } {
+  const visibleDays =
+    view === 'day'
+      ? [anchorDateKey]
+      : view === 'week'
+        ? getWeekDateKeys(anchorDateKey)
+        : getMonthGridDateKeys(anchorDateKey);
+
+  const firstKey = visibleDays[0]!;
+  const lastKey = visibleDays[visibleDays.length - 1]!;
+  const startMs = getDayBoundsUtcMs(firstKey, timeZone).startMs;
+  const endMs = getDayBoundsUtcMs(lastKey, timeZone).endMs;
+
+  return {
+    startIso: new Date(startMs).toISOString(),
+    endIso: new Date(endMs).toISOString(),
+    startMs,
+    endMs,
+    visibleDays,
+  };
+}
+
+export function formatTimeInTimezone(utcMs: number, timeZone: string): string {
+  const p = getZonedParts(utcMs, timeZone);
+  return `${pad2(p.hour)}:${pad2(p.minute)}`;
+}
+
+export function formatDateTimeInputValue(utcMs: number, timeZone: string): string {
+  const p = getZonedParts(utcMs, timeZone);
+  return `${formatDateKey(p.year, p.month, p.day)}T${pad2(p.hour)}:${pad2(p.minute)}`;
+}
+
+export function parseDateTimeInputToIso(value: string, timeZone: string): string {
+  const [datePart, timePart = '00:00'] = value.split('T');
+  const { year, month, day } = parseDateKey(datePart || '1970-01-01');
+  const [hourStr, minStr] = timePart.split(':');
+  const hour = Number.parseInt(hourStr || '0', 10) || 0;
+  const minute = Number.parseInt(minStr || '0', 10) || 0;
+  const utcMs = zonedDateTimeToUtcMs(year, month, day, hour, minute, timeZone);
+  return new Date(utcMs).toISOString();
+}
+
+export function dateKeyToStartOfDayIso(dateKey: string, timeZone: string): string {
+  const { startMs } = getDayBoundsUtcMs(dateKey, timeZone);
+  return new Date(startMs).toISOString();
+}
+
+export function formatHeaderRangeLabel(
+  view: 'day' | 'week' | 'month',
+  anchorDateKey: string,
+  timeZone: string,
+): string {
+  const safeTz = isValidTimezone(timeZone) ? timeZone : 'UTC';
+  if (view === 'day') {
+    const { startMs } = getDayBoundsUtcMs(anchorDateKey, safeTz);
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(startMs + 12 * 3600_000));
+  }
+  if (view === 'month') {
+    const { year, month } = parseDateKey(anchorDateKey);
+    const mid = zonedDateTimeToUtcMs(year, month, 15, 12, 0, safeTz);
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: safeTz,
+      month: 'long',
+      year: 'numeric',
+    }).format(new Date(mid));
+  }
+  const days = getWeekDateKeys(anchorDateKey);
+  const f = parseDateKey(days[0]!);
+  const l = parseDateKey(days[6]!);
+  const firstMid = zonedDateTimeToUtcMs(f.year, f.month, f.day, 12, 0, safeTz);
+  const lastMid = zonedDateTimeToUtcMs(l.year, l.month, l.day, 12, 0, safeTz);
+  const monthFmt = new Intl.DateTimeFormat('en-US', { timeZone: safeTz, month: 'short' });
+  const firstMonth = monthFmt.format(new Date(firstMid));
+  const lastMonth = monthFmt.format(new Date(lastMid));
+
+  if (f.year === l.year && f.month === l.month) {
+    return `${firstMonth} ${f.day} – ${l.day}, ${f.year}`;
+  }
+  if (f.year === l.year) {
+    return `${firstMonth} ${f.day} – ${lastMonth} ${l.day}, ${f.year}`;
+  }
+  return `${firstMonth} ${f.day}, ${f.year} – ${lastMonth} ${l.day}, ${l.year}`;
+}
+
+export function formatShortDayLabel(dateKey: string): { weekday: string; day: number } {
+  const { year, month, day } = parseDateKey(dateKey);
+  const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    weekday: 'short',
+  }).format(dt);
+  return { weekday, day };
+}
+
+export function formatRelativeSyncTime(timestampMs: number | null): string {
+  if (!timestampMs) return 'Never synced';
+  const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
+  if (diffSec < 10) return 'Just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return new Date(timestampMs).toLocaleDateString();
+}
+
+export interface PositionedEvent<T> {
+  item: T;
+  startMin: number;
+  endMin: number;
+  column: number;
+  totalColumns: number;
+}
+
+export function layoutDayEvents<T extends { startUtcMs: number; endUtcMs: number }>(
+  items: T[],
+  dayStartMs: number,
+  dayEndMs: number,
+): PositionedEvent<T>[] {
+  const dayDurationMs = Math.max(1, dayEndMs - dayStartMs);
+  const normalized = items
+    .filter((item) => item.endUtcMs > dayStartMs && item.startUtcMs < dayEndMs)
+    .map((item) => {
+      const clampedStart = Math.max(item.startUtcMs, dayStartMs);
+      const clampedEnd = Math.min(item.endUtcMs, dayEndMs);
+      const startMin = ((clampedStart - dayStartMs) / dayDurationMs) * 1440;
+      const rawEndMin = ((clampedEnd - dayStartMs) / dayDurationMs) * 1440;
+      const endMin = Math.max(startMin + 15, Math.min(1440, rawEndMin));
+      return { item, startMin, endMin };
+    })
+    .sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
+
+  const positioned: PositionedEvent<T>[] = [];
+  let cluster: Array<{ item: T; startMin: number; endMin: number; column: number }> = [];
+  let clusterEnd = -1;
+  let columnEndTimes: number[] = [];
+
+  const flushCluster = () => {
+    if (cluster.length === 0) return;
+    const totalColumns = Math.max(1, columnEndTimes.length);
+    for (const entry of cluster) {
+      positioned.push({
+        item: entry.item,
+        startMin: entry.startMin,
+        endMin: entry.endMin,
+        column: entry.column,
+        totalColumns,
+      });
+    }
+    cluster = [];
+    columnEndTimes = [];
+    clusterEnd = -1;
+  };
+
+  for (const ev of normalized) {
+    if (cluster.length > 0 && ev.startMin >= clusterEnd) {
+      flushCluster();
+    }
+
+    let assignedCol = -1;
+    for (let c = 0; c < columnEndTimes.length; c += 1) {
+      if (columnEndTimes[c]! <= ev.startMin) {
+        assignedCol = c;
+        break;
+      }
+    }
+    if (assignedCol === -1) {
+      assignedCol = columnEndTimes.length;
+      columnEndTimes.push(ev.endMin);
+    } else {
+      columnEndTimes[assignedCol] = ev.endMin;
+    }
+
+    cluster.push({ ...ev, column: assignedCol });
+    clusterEnd = Math.max(clusterEnd, ev.endMin);
+  }
+
+  flushCluster();
+  return positioned;
+}
