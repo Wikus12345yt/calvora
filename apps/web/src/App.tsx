@@ -35,6 +35,7 @@ import { TimeGridView } from './components/calendar/TimeGridView';
 import { ConflictModal } from './components/conflicts/ConflictModal';
 import { EventModal, type EventModalDraft } from './components/event-modal/EventModal';
 import { CalendarSidebar } from './components/layout/CalendarSidebar';
+import { SidePanel, useDockedPanels } from './components/layout/SidePanel';
 import { TopBar } from './components/layout/TopBar';
 import { TodoSidebar } from './components/todos/TodoSidebar';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
@@ -104,11 +105,18 @@ export function App() {
   const [view, setView] = useState<CalendarView>('week');
   const [viewInitialized, setViewInitialized] = useState(false);
   const [anchorDateKey, setAnchorDateKey] = useState(() => getTodayDateKey(timezone));
-  const [todoPanelOpen, setTodoPanelOpen] = useState(true);
+  const docked = useDockedPanels();
+  const [showTasks, setShowTasks] = useState(true);
+  const [drawer, setDrawer] = useState<'calendars' | 'tasks' | null>(null);
+  const todoPanelOpen = docked ? showTasks : drawer === 'tasks';
+  useEffect(() => setDrawer(null), [docked, isAuthenticated]);
 
   const [modalState, setModalState] = useState<EventModalState>({ open: false });
   const [modalError, setModalError] = useState<string | null>(null);
   const [conflictsOpen, setConflictsOpen] = useState(false);
+  useEffect(() => {
+    if (conflictsOpen) setDrawer(null);
+  }, [conflictsOpen]);
   const [resolvingObjectId, setResolvingObjectId] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
@@ -485,7 +493,7 @@ export function App() {
   );
 
   useKeyboardShortcuts({
-    enabled: isAuthenticated && !modalState.open && !conflictsOpen,
+    enabled: isAuthenticated && !modalState.open && !conflictsOpen && !drawer,
     onNewEvent: () => openNewEventModal(),
     onToday: () => handleNavigate('today'),
     onSwitchView: handleChangeView,
@@ -507,7 +515,7 @@ export function App() {
   }
 
   return (
-    <div className='h-screen flex flex-col overflow-hidden bg-slate-50'>
+    <div className='h-dvh flex flex-col overflow-hidden bg-slate-50'>
       <TopBar
         account={sessionData.account}
         view={view}
@@ -525,12 +533,15 @@ export function App() {
           setConflictError(null);
           setConflictsOpen(true);
         }}
-        onToggleTodoPanel={() => setTodoPanelOpen((o) => !o)}
+        onOpenCalendars={() => setDrawer('calendars')}
+        onToggleTodoPanel={() => docked ? setShowTasks((open) => !open) : setDrawer('tasks')}
         onLogout={() => logoutMutation.mutate()}
       />
 
       {notice && (
         <div
+          role={notice.kind === 'error' ? 'alert' : undefined}
+          aria-live={notice.kind === 'error' ? 'assertive' : 'polite'}
           className={
             'px-4 py-2 text-xs flex items-center justify-between border-b shrink-0 ' +
             (notice.kind === 'error'
@@ -554,18 +565,23 @@ export function App() {
       )}
 
       <div className='flex-1 flex min-h-0 overflow-hidden'>
-        <CalendarSidebar
-          calendars={calendars}
-          anchorDateKey={anchorDateKey}
-          todayDateKey={todayDateKey}
-          onSelectDate={(dateKey) => setAnchorDateKey(dateKey)}
-          onToggleCalendar={(calendarId, visible) =>
-            updateCalendarMutation.mutate({ id: calendarId, payload: { visible } })
-          }
-          onChangeColor={(calendarId, color) =>
-            updateCalendarMutation.mutate({ id: calendarId, payload: { color } })
-          }
-        />
+        <SidePanel title='Calendars' docked={docked} open={docked || drawer === 'calendars'} onClose={() => setDrawer(null)}>
+          <CalendarSidebar
+            calendars={calendars}
+            anchorDateKey={anchorDateKey}
+            todayDateKey={todayDateKey}
+            onSelectDate={(dateKey) => {
+              setAnchorDateKey(dateKey);
+              setDrawer(null);
+            }}
+            onToggleCalendar={(calendarId, visible) =>
+              updateCalendarMutation.mutate({ id: calendarId, payload: { visible } })
+            }
+            onChangeColor={(calendarId, color) =>
+              updateCalendarMutation.mutate({ id: calendarId, payload: { color } })
+            }
+          />
+        </SidePanel>
 
         <main className='flex-1 flex flex-col min-w-0 min-h-0 bg-white'>
           {view === 'month' ? (
@@ -598,9 +614,9 @@ export function App() {
           )}
         </main>
 
-        {todoPanelOpen && (
+        <SidePanel title='Tasks' docked={docked} open={todoPanelOpen} onClose={() => setDrawer(null)}>
           <TodoSidebar
-            hasTimeGrid={view !== 'month'}
+            hasTimeGrid={docked && view !== 'month'}
             todos={todos}
             calendars={calendars}
             timezone={timezone}
@@ -609,9 +625,12 @@ export function App() {
             onCreateTodo={handleCreateTodo}
             onUpdateTodo={handleUpdateTodo}
             onDeleteTodo={handleDeleteTodo}
-            onQuickTimeBlock={handleTimeBlock}
+            onQuickTimeBlock={(todo) => {
+              handleTimeBlock(todo);
+              setDrawer(null);
+            }}
           />
-        )}
+        </SidePanel>
       </div>
 
       <EventModal

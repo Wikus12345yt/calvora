@@ -4,7 +4,12 @@
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "@esbuild-kit/core-utils>esbuild": "^0.25.4"
+    }
   },
   "scripts": {
     "dev": "pnpm --filter @calvora/shared build && pnpm --parallel --filter @calvora/server --filter @calvora/web dev",

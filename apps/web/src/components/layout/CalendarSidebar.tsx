@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CalendarDto } from '@calvora/shared';
 import { Check, ChevronLeft, ChevronRight, Keyboard, Lock } from 'lucide-react';
 import {
@@ -54,13 +54,14 @@ export function CalendarSidebar({
 }: CalendarSidebarProps) {
   const [miniMonthAnchor, setMiniMonthAnchor] = useState<string>(anchorDateKey);
   const [editingColorId, setEditingColorId] = useState<string | null>(null);
+  useEffect(() => setMiniMonthAnchor(anchorDateKey), [anchorDateKey]);
 
   const parsed = parseDateKey(miniMonthAnchor);
   const monthLabel = MONTH_NAMES[parsed.month - 1] + ' ' + parsed.year;
   const gridKeys = getMonthGridDateKeys(miniMonthAnchor);
 
   return (
-    <aside className='w-60 border-r border-slate-200 bg-white hidden md:flex flex-col shrink-0 overflow-y-auto'>
+    <aside aria-label='Calendar settings' className='flex min-h-0 w-full flex-1 flex-col overflow-y-auto border-r border-slate-200 bg-white xl:w-60 xl:flex-none'>
       <div className='p-3 border-b border-slate-100'>
         <div className='flex items-center justify-between mb-2'>
           <span className='text-xs font-semibold text-slate-800'>{monthLabel}</span>
@@ -115,6 +116,9 @@ export function CalendarSidebar({
               <button
                 key={dk}
                 type='button'
+                aria-label={dk}
+                aria-pressed={isSelected}
+                aria-current={isToday ? 'date' : undefined}
                 onClick={() => {
                   onSelectDate(dk);
                   setMiniMonthAnchor(dk);
@@ -153,6 +157,7 @@ export function CalendarSidebar({
                       type='button'
                       onClick={() => onToggleCalendar(cal.id, !cal.visible)}
                       aria-label={'Toggle ' + cal.displayName}
+                      aria-pressed={cal.visible}
                       className='w-4 h-4 rounded flex items-center justify-center border transition-colors shrink-0'
                       style={boxStyle}
                     >

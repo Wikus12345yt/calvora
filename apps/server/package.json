@@ -16,20 +16,20 @@
   },
   "dependencies": {
     "@calvora/shared": "workspace:*",
-    "@hono/node-server": "^1.13.8",
+    "@hono/node-server": "^2.2.0",
     "better-sqlite3": "^11.8.1",
-    "drizzle-orm": "^0.39.3",
-    "fast-xml-parser": "^4.5.3",
+    "drizzle-orm": "^0.45.4",
+    "fast-xml-parser": "^5.12.2",
     "hono": "^4.7.1",
     "ical.js": "^2.1.0",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
     "@types/node": "^22.13.4",
-    "drizzle-kit": "^0.30.4",
+    "drizzle-kit": "^0.31.11",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
-    "vitest": "^3.0.6"
+    "vitest": "^4.1.12"
   }
 }

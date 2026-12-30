@@ -22,7 +22,7 @@ export function ConflictModal({
 
   return (
     <div
-      className='fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4'
+      className='fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4'
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -97,7 +97,7 @@ export function ConflictModal({
                         <summary className='cursor-pointer hover:text-slate-700'>
                           Inspect raw .ics
                         </summary>
-                        <pre className='mt-1.5 p-2 rounded bg-slate-900 text-slate-100 text-[10px] overflow-x-auto max-h-40'>
+                        <pre className='mt-1.5 p-2 rounded bg-gray-950 text-gray-100 text-[10px] overflow-x-auto max-h-40'>
                           {conflict.localIcs}
                         </pre>
                       </details>
@@ -118,7 +118,7 @@ export function ConflictModal({
                           <summary className='cursor-pointer hover:text-slate-700'>
                             Inspect raw .ics
                           </summary>
-                          <pre className='mt-1.5 p-2 rounded bg-slate-900 text-slate-100 text-[10px] overflow-x-auto max-h-40'>
+                          <pre className='mt-1.5 p-2 rounded bg-gray-950 text-gray-100 text-[10px] overflow-x-auto max-h-40'>
                             {conflict.remoteIcs}
                           </pre>
                         </details>
@@ -130,7 +130,7 @@ export function ConflictModal({
                     </div>
                   </div>
 
-                  <div className='flex items-center justify-end gap-2 pt-1'>
+                  <div className='flex flex-wrap items-center justify-end gap-2 pt-1'>
                     <button
                       type='button'
                       disabled={isBusy}

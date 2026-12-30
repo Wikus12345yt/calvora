@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <title>Calvora</title>
+  <rect width="48" height="48" rx="13" fill="#4338ca"/>
+  <path d="M34 14H17a6 6 0 0 0-6 6v10a6 6 0 0 0 6 6h17M18 10v7m12-7v7" stroke="white" stroke-width="4" stroke-linecap="round"/>
+  <path d="M12 22h15" stroke="white" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="34" cy="26" r="5" fill="#5eead4"/>
+</svg>

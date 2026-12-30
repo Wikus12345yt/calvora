@@ -3,6 +3,48 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    color-scheme: light;
+    --surface: 255 255 255;
+    --canvas: 248 250 252;
+    --subtle: 241 245 249;
+    --divider: 226 232 240;
+    --outline: 203 213 225;
+    --muted: 100 116 139;
+    --secondary: 85 101 124;
+    --body: 71 85 105;
+    --strong: 51 65 85;
+    --heading: 30 41 59;
+    --primary: 15 23 42;
+    --accent-soft: 238 242 255;
+    --accent-tint: 224 231 255;
+    --accent-border: 199 210 254;
+    --accent-ring: 165 180 252;
+    --accent-text: 79 70 229;
+    --accent-strong: 55 48 163;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    --surface: 22 30 48;
+    --canvas: 14 21 36;
+    --subtle: 34 45 66;
+    --divider: 47 61 85;
+    --outline: 71 85 105;
+    --muted: 148 163 184;
+    --secondary: 166 181 203;
+    --body: 185 198 219;
+    --strong: 203 213 225;
+    --heading: 226 232 240;
+    --primary: 241 245 249;
+    --accent-soft: 37 43 79;
+    --accent-tint: 49 57 108;
+    --accent-border: 67 77 142;
+    --accent-ring: 129 140 248;
+    --accent-text: 165 180 252;
+    --accent-strong: 199 210 254;
+  }
+
   html,
   body,
   #root {
@@ -10,22 +52,61 @@
     margin: 0;
     padding: 0;
   }
+
+  input:not([type='checkbox']):not([type='radio']),
+  textarea,
+  select {
+    background-color: rgb(var(--surface));
+    color: rgb(var(--primary));
+    min-width: 0;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--muted));
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent-text));
+    outline-offset: 2px;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
 }
 
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+/* Status colors remain distinct from the user-selected CalDAV calendar colors. */
+.dark .bg-red-50 { background-color: #421f2c; }
+.dark .border-red-200 { border-color: #7f3549; }
+.dark :is(.text-red-600, .text-red-700, .text-red-800) { color: #fda4af; }
+.dark .bg-amber-50, .dark .bg-amber-50\/70 { background-color: #3c301e; }
+.dark .bg-amber-100 { background-color: #52401e; }
+.dark :is(.border-amber-200, .border-amber-300) { border-color: #78551e; }
+.dark :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: #fcd34d; }
+.dark .text-emerald-600 { color: #6ee7b7; }
+.dark .text-blue-900 { color: #bfdbfe; }
+.dark .border-blue-200 { border-color: #3b5180; }
+
+@media (max-width: 639px) {
+  form :is(input:not([type='checkbox']), textarea, select) { font-size: 16px; }
+  dialog button { min-height: 32px; }
+  dialog [aria-label='Task list'] button { min-width: 30px; }
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgb(203 213 225 / 0.8);
+  background: rgb(var(--outline) / 0.85);
   border-radius: 9999px;
 }
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgb(148 163 184 / 0.9);
-}
+::-webkit-scrollbar-thumb:hover { background: rgb(var(--muted) / 0.9); }

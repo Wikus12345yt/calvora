@@ -9,6 +9,7 @@ services:
       APP_SECRET: "${APP_SECRET:?Set APP_SECRET to a persistent random secret (openssl rand -hex 32)}"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
       SESSION_TTL_DAYS: "${SESSION_TTL_DAYS:-30}"
+      CALDAV_ALLOWED_ORIGINS: "${CALDAV_ALLOWED_ORIGINS:-}"
     volumes:
       - calvora_data:/data
     read_only: true

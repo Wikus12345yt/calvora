@@ -1,6 +1,10 @@
 import { Hono } from 'hono';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { cors } from 'hono/cors';
+import { bodyLimit } from 'hono/body-limit';
+import { secureHeaders } from 'hono/secure-headers';
+import { parseDavUrl } from './caldav/url.js';
+import { defaultCaldavClientFactory } from './services/sync.service.js';
 import { ZodError } from 'zod';
 import type { AppBindings, AppDeps } from './middleware/session.js';
 import { createHealthRoutes } from './routes/health.js';
@@ -10,11 +14,45 @@ import { createSyncRoutes } from './routes/sync.js';
 import { createEventRoutes } from './routes/events.js';
 import { createTodoRoutes } from './routes/todos.js';
 import { createConflictRoutes } from './routes/conflicts.js';
-import { AppError } from './services/errors.js';
+import { AppError, ValidationError } from './services/errors.js';
 import { CaldavAuthError, CaldavError, CaldavPreconditionError } from './caldav/errors.js';
 
-export function createApp(deps: AppDeps): Hono<AppBindings> {
+export function createApp(options: AppDeps): Hono<AppBindings> {
   const app = new Hono<AppBindings>();
+  const factory = options.clientFactory ?? defaultCaldavClientFactory;
+  // Enforce the policy for both new connections and previously saved accounts.
+  const deps: AppDeps = {
+    ...options,
+    clientFactory(credentials) {
+      const url = parseDavUrl(credentials.serverUrl);
+      if (!url) throw new ValidationError('Use an HTTP(S) CalDAV URL without embedded credentials.');
+      const allowed = options.env.CALDAV_ALLOWED_ORIGINS;
+      if (allowed?.length && !allowed.includes(url.origin)) {
+        throw new AppError(403, 'CALDAV_ORIGIN_DENIED', 'This CalDAV server is not allowed.');
+      }
+      return factory(credentials);
+    },
+  };
+
+  app.use('*', secureHeaders({
+    xFrameOptions: 'DENY',
+    // HTTPS termination and HSTS are configured by the deployment's reverse proxy.
+    strictTransportSecurity: false,
+    contentSecurityPolicy: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"], // Calendar coordinates and user colors.
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'none'"],
+      formAction: ["'self'"],
+    },
+  }));
+
+  app.use('/api/*', async (c, next) => {
+    c.header('Cache-Control', 'no-store');
+    await next();
+  });
 
   app.use(
     '/api/*',
@@ -25,6 +63,23 @@ export function createApp(deps: AppDeps): Hono<AppBindings> {
       allowHeaders: ['Content-Type'],
     }),
   );
+
+  app.use('/api/*', async (c, next) => {
+    const site = c.req.header('Sec-Fetch-Site');
+    const trustedOrigin = deps.env.CORS_ORIGIN && c.req.header('Origin') === deps.env.CORS_ORIGIN;
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !trustedOrigin &&
+        (site === 'cross-site' || site === 'same-site')) {
+      return c.json({ error: { code: 'ORIGIN_DENIED', message: 'Cross-origin write denied.' } }, 403);
+    }
+    await next();
+  });
+
+  app.use('/api/*', bodyLimit({
+    maxSize: 1024 * 1024,
+    onError: (c) => c.json({
+      error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds 1 MiB.' },
+    }, 413),
+  }));
 
   app.onError((err, c) => {
     if (err instanceof ZodError) {

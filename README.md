@@ -1,8 +1,43 @@
-# Calvora
+<p align="center">
+  <img src="apps/web/public/assets/calvora.svg" alt="Calvora logo" width="72" height="72" />
+</p>
 
-> **"Immich for Calendar"** — A lightweight, open-source, self-hosted CalDAV web client with modern UX (inspired by Google Calendar & Morgen), zero telemetry, zero external CDNs, and zero vendor lock-in.
+<h1 align="center">Calvora</h1>
 
-[MIT License](LICENSE) · [Architecture](docs/ARCHITECTURE_PHASE_1.md) · [Roadmap](#project-roadmap)
+<p align="center">
+  <strong>"Immich for Calendar"</strong> — A lightweight, open-source, self-hosted CalDAV web client with modern UX (inspired by Google Calendar &amp; Morgen), zero telemetry, zero external CDNs, and zero vendor lock-in.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Wikus12345yt/calvora/actions/workflows/ci.yml">CI</a> ·
+  <a href="https://github.com/Wikus12345yt/calvora/releases">Releases</a> ·
+  <a href="LICENSE">MIT License</a> ·
+  <a href="docs/ARCHITECTURE_PHASE_1.md">Architecture</a> ·
+  <a href="#project-roadmap">Roadmap</a>
+</p>
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/week-light.png" alt="Calvora week view with multi-calendar colors and VTODO sidebar in light mode" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/week-dark.png" alt="Calvora week view with multi-calendar colors and VTODO sidebar in dark mode" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/mobile-day-dark.png" alt="Calvora responsive mobile day view in dark mode" width="38%" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-tasks-dark.png" alt="Calvora responsive mobile tasks drawer in dark mode" width="38%" />
+</p>
+
+<details>
+  <summary>CalDAV sign-in screen</summary>
+  <p align="center">
+    <img src="docs/screenshots/connect-light.png" alt="Calvora CalDAV connection screen in light mode" width="75%" />
+  </p>
+</details>
 
 ## Deploy with Docker Compose
 
@@ -28,10 +63,19 @@ Forward **HTTPS** from a reverse proxy on the same host to `http://127.0.0.1:300
 | `CALVORA_PORT` | `3001` | Host port, published on `127.0.0.1` only. |
 | `COOKIE_SECURE` | `true` | Require HTTPS for the session cookie. Disable only for isolated HTTP testing. |
 | `SESSION_TTL_DAYS` | `30` | Session lifetime, 1–365 days. |
+| `CALDAV_ALLOWED_ORIGINS` | Empty | Comma-separated trusted CalDAV origins, e.g. `https://dav.example.org,https://dav.example.net:8443`. Empty permits any HTTP(S) server. |
+
+**Recommended:** set `CALDAV_ALLOWED_ORIGINS` before granting access to other users. Include the scheme and non-default port, but not the path, query, credentials or fragment. For example, a Baïkal account at `https://dav.example.org/dav.php/` uses `https://dav.example.org` in the allowlist. The policy applies to both new connections and subsequent requests for saved accounts. Use the final server URL: Calvora refuses cross-origin redirects and DAV resource URLs.
 
 ### AMD64 and ARM64 builds
 
-Compose builds for the host by default. To export both Linux variants as a local OCI archive, use a Buildx builder with multi-platform support:
+Tagged releases (`v*`) publish multi-architecture (`linux/amd64`, `linux/arm64`) images to GitHub Container Registry via GitHub Actions:
+
+```sh
+docker pull ghcr.io/wikus12345yt/calvora:0.1.0
+```
+
+Compose builds for the host by default (`build: .`). To use a published image instead, replace `build: .` with `image: ghcr.io/wikus12345yt/calvora:0.1.0` in `docker-compose.yml`. To export both Linux variants locally as an OCI archive, use a Buildx builder with multi-platform support:
 
 ```sh
 docker buildx build --platform linux/amd64,linux/arm64 \
@@ -139,6 +183,8 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 - **Conflict protection:** Conditional writes send `If-Match: "<etag>"` (or `If-None-Match: *` on creation). A `412 Precondition Failed` surfaces in the conflict modal (`keep_local` / `keep_remote`), and a full refresh never discards an unresolved local draft.
 
 ### 3. Modern Calendar & Time-Blocking UI
+- **Responsive layout:** Calendar settings and tasks are docked on wide screens and open as drawers on smaller screens. Use the task's **Time-block** button when the task drawer is open.
+- **Light and dark modes:** Calvora follows the device theme initially. Use the sun or moon button to switch and save your preference in this browser.
 - **Week (default), Day, and Month views** with a selectable IANA time zone.
 - **Optimistic mutations:** Create, edit, and delete events (including `RRULE`, `EXDATE`, and `RECURRENCE-ID` exceptions) with immediate UI feedback and rollback on error.
 - **Move and resize:** In Day or Week, drag a synced timed event to another slot, or drag its bottom edge to change its end time. The preview snaps to 15 minutes. Press `Esc` to cancel. Use the event editor for all-day events or edits to a whole series.
@@ -152,7 +198,7 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 | Layer | Technology |
 | --- | --- |
 | **Monorepo** | `pnpm` workspaces (`apps/server`, `apps/web`, `packages/shared`) |
-| **Backend** | TypeScript (strict), Node.js 22, Hono |
+| **Backend** | TypeScript (strict), Node.js 22.12+, Hono |
 | **Database & ORM** | SQLite (`better-sqlite3` in WAL mode) + Drizzle ORM |
 | **CalDAV & iCalendar** | Typed HTTP/XML CalDAV client + `ical.js` |
 | **Validation** | Zod schemas shared across frontend and backend |
@@ -203,6 +249,8 @@ For the complete Phase 1 specification—including the monorepo tree, Drizzle SQ
 
 ```text
 calvora/
+├── .github/
+│   └── workflows/ci.yml         # CI (audit, typecheck, unit, Radicale, Playwright) + GHCR release publish
 ├── apps/
 │   ├── server/                  # Hono REST API, CalDAV client, Sync engine, Drizzle SQLite
 │   └── web/                     # React + Vite + Tailwind + TanStack Query frontend
@@ -211,6 +259,7 @@ calvora/
 ├── docker/
 │   └── radicale/                # Pre-configured Radicale server for local dev & tests
 ├── docs/
+│   ├── screenshots/             # Desktop and mobile UI previews (light & dark themes)
 │   └── ARCHITECTURE_PHASE_1.md  # Phase 1 architecture, DB schema, and API contract
 ├── Dockerfile                   # Build React and the Hono API, package runtime dependencies
 ├── docker-compose.yml           # Single-container deployment
@@ -227,13 +276,15 @@ calvora/
 - [x] **Phase 3 — Frontend Core:** CalDAV login & auto-discovery screen, Week/Day/Month views with IANA timezones, keyboard shortcuts, optimistic updates, conflict resolution UI, and `VTODO` sidebar.
 - [x] **Phase 3.5 — Docker & Testing Stabilization:** One-command Docker dev startup, service health checks, auto-provisioned Radicale test calendar, localhost-only dev ports, frontend unit tests, live Radicale integration tests, and Playwright Chromium E2E tests.
 - [x] **Phase 4 — Drag-and-Drop & Production Docker:** Move and resize events, drag tasks onto the calendar, and serve the frontend and API from one container.
+- [x] **Phase 5 — Public Release Readiness (`v0.1.0`):** Responsive mobile/tablet drawers, light & dark themes, brand logo & favicon, README screenshots, security hardening (`CALDAV_ALLOWED_ORIGINS`, CSP, Fetch Metadata CSRF check, zero production `pnpm audit` advisories), GitHub Actions CI, and automated GHCR multi-arch release publishing.
 
 ---
 
 ## Security & Privacy
 
 - **Production Compose:** The process runs as `node` with a read-only root filesystem, all Linux capabilities dropped, and a writable `/data` volume. The session cookie defaults to `Secure`.
-
+- **Trusted upstreams:** Keep the instance private, configure `CALDAV_ALLOWED_ORIGINS` and limit outbound network access to trusted servers. The allowlist is not a substitute for access controls, DNS security or a firewall. HTTP Basic credentials must travel over HTTPS outside isolated development networks.
+- **Browser and API protections:** The production UI uses a same-origin script policy and disallows framing. API responses use `Cache-Control: no-store`; request bodies are limited to 1 MiB. Browser writes marked cross-origin by Fetch Metadata are rejected unless explicitly trusted.
 - **Zero telemetry & zero external CDNs:** No analytics, crash reporters, or external runtime CDN requests. Initial development setup requires network access to pull container images, npm packages, and optional Playwright browser binaries.
 - **Credential isolation:** CalDAV passwords are encrypted at rest with AES-256-GCM; raw credentials are never returned to the browser. The local SQLite cache itself stores readable calendar projections and `.ics` payloads, so protect the data volume and backups accordingly.
 - **Conflict protection:** Optimistic writes always carry `If-Match: "<etag>"` so external calendar clients are never silently overwritten.

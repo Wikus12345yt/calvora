@@ -1,19 +1,9 @@
 import type { AccountDto, CalendarView } from '@calvora/shared';
 import {
-  AlertTriangle,
-  Calendar,
-  ChevronLeft,
-  ChevronRight,
-  LogOut,
-  PanelRight,
-  Plus,
-  RefreshCw,
+  AlertTriangle, ChevronLeft, ChevronRight, LogOut, PanelLeft, PanelRight, Plus, RefreshCw,
 } from 'lucide-react';
-import {
-  formatHeaderRangeLabel,
-  formatRelativeSyncTime,
-  getTimezoneOptions,
-} from '../../lib/datetime';
+import { formatHeaderRangeLabel, formatRelativeSyncTime, getTimezoneOptions } from '../../lib/datetime';
+import { ThemeToggle } from './ThemeToggle';
 
 interface TopBarProps {
   account: AccountDto;
@@ -29,178 +19,98 @@ interface TopBarProps {
   onSync: () => void;
   onNewEvent: () => void;
   onOpenConflicts: () => void;
+  onOpenCalendars: () => void;
   onToggleTodoPanel: () => void;
   onLogout: () => void;
 }
 
-const VIEWS: Array<{ id: CalendarView; label: string; shortcut: string }> = [
+const VIEWS = [
   { id: 'day', label: 'Day', shortcut: 'D' },
   { id: 'week', label: 'Week', shortcut: 'W' },
   { id: 'month', label: 'Month', shortcut: 'M' },
-];
+] as const;
+
+const iconButton = 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100';
 
 export function TopBar({
-  account,
-  view,
-  anchorDateKey,
-  timezone,
-  isSyncing,
-  conflictsCount,
-  todoPanelOpen,
-  onNavigate,
-  onChangeView,
-  onChangeTimezone,
-  onSync,
-  onNewEvent,
-  onOpenConflicts,
-  onToggleTodoPanel,
-  onLogout,
+  account, view, anchorDateKey, timezone, isSyncing, conflictsCount, todoPanelOpen,
+  onNavigate, onChangeView, onChangeTimezone, onSync, onNewEvent, onOpenConflicts,
+  onOpenCalendars, onToggleTodoPanel, onLogout,
 }: TopBarProps) {
   const rangeLabel = formatHeaderRangeLabel(view, anchorDateKey, timezone);
-  const tzOptions = getTimezoneOptions(timezone);
-  const syncLabel = isSyncing ? 'Syncing...' : formatRelativeSyncTime(account.lastSyncAt);
+  const syncLabel = isSyncing ? 'Syncing…' : formatRelativeSyncTime(account.lastSyncAt);
+  const taskLabel = todoPanelOpen ? 'Hide tasks sidebar' : 'Show tasks sidebar';
 
   return (
-    <header className='h-14 border-b border-slate-200 bg-white px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0'>
-      <div className='flex items-center gap-2 sm:gap-3 min-w-0'>
-        <div className='flex items-center gap-2 pr-2 border-r border-slate-200'>
-          <div className='w-7 h-7 rounded-lg bg-brand-600 text-white flex items-center justify-center'>
-            <Calendar className='w-4 h-4' />
-          </div>
-          <span className='font-semibold text-sm tracking-tight text-slate-900 hidden md:inline'>
-            Calvora
-          </span>
-        </div>
-
-        <button
-          type='button'
-          onClick={() => onNavigate('today')}
-          title='Jump to today (T)'
-          className='px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors'
-        >
-          Today
+    <header className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-y-2 border-b border-slate-200 bg-white px-2 py-2 sm:px-4 xl:flex xl:gap-4 xl:py-3 shrink-0'>
+      <div className='flex items-center gap-1 sm:gap-2 xl:pr-4 xl:border-r xl:border-slate-200'>
+        <button type='button' aria-label='Open calendars' onClick={onOpenCalendars} className={iconButton + ' xl:hidden'}>
+          <PanelLeft className='h-[18px] w-[18px]' />
         </button>
-
-        <div className='flex items-center'>
-          <button
-            type='button'
-            onClick={() => onNavigate('prev')}
-            aria-label='Previous period'
-            className='p-1.5 rounded-md hover:bg-slate-100 text-slate-600'
-          >
-            <ChevronLeft className='w-4 h-4' />
-          </button>
-          <button
-            type='button'
-            onClick={() => onNavigate('next')}
-            aria-label='Next period'
-            className='p-1.5 rounded-md hover:bg-slate-100 text-slate-600'
-          >
-            <ChevronRight className='w-4 h-4' />
-          </button>
-        </div>
-
-        <h2 className='text-sm sm:text-base font-semibold text-slate-900 truncate'>
-          {rangeLabel}
-        </h2>
+        <img src='/assets/calvora.svg' alt='Calvora' width='32' height='32' className='h-7 w-7 sm:h-8 sm:w-8' />
+        <span aria-hidden='true' className='hidden min-[420px]:inline text-lg font-semibold tracking-tight text-slate-900'>Calvora</span>
       </div>
 
-      <div className='flex items-center gap-1.5 sm:gap-2 shrink-0'>
+      <div className='flex items-center justify-end gap-0.5 sm:gap-1 xl:order-last'>
         {conflictsCount > 0 && (
-          <button
-            type='button'
-            onClick={onOpenConflicts}
-            className='inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-50 border border-amber-300 text-amber-800 hover:bg-amber-100 text-xs font-medium'
-          >
-            <AlertTriangle className='w-3.5 h-3.5' />
-            <span>
-              {conflictsCount} {conflictsCount === 1 ? 'Conflict' : 'Conflicts'}
-            </span>
+          <button type='button' onClick={onOpenConflicts} aria-label={`Resolve conflicts (${conflictsCount})`}
+            className='relative h-9 w-9 flex items-center justify-center rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100'>
+            <AlertTriangle className='h-4 w-4' />
+            <span className='absolute -right-0.5 -top-1 rounded-full bg-amber-100 text-[10px] font-semibold px-1'>{conflictsCount}</span>
           </button>
         )}
+        <button type='button' aria-label='Sync calendars' onClick={onSync} disabled={isSyncing}
+          title={`Sync with CalDAV server (${syncLabel})`}
+          className='inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 sm:px-2'>
+          <RefreshCw className={'h-4 w-4 ' + (isSyncing ? 'animate-spin text-brand-600' : '')} />
+          <span className='hidden sm:inline'>{syncLabel}</span>
+        </button>
+        <button type='button' aria-label='New event' title='New event (N)' onClick={onNewEvent}
+          className='inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg bg-brand-600 text-xs font-semibold text-white shadow-sm hover:bg-brand-700 sm:px-3'>
+          <Plus className='h-[18px] w-[18px]' />
+          <span className='hidden sm:inline'>New event</span>
+        </button>
+        <button type='button' onClick={onToggleTodoPanel} aria-label={taskLabel} title={taskLabel}
+          aria-expanded={todoPanelOpen}
+          className={todoPanelOpen ? 'inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-700' : iconButton}>
+          <PanelRight className='h-[18px] w-[18px]' />
+        </button>
+        <ThemeToggle />
+        <button type='button' onClick={onLogout} title={`Disconnect (${account.username})`}
+          aria-label='Disconnect' className={iconButton + ' hover:text-red-600'}>
+          <LogOut className='h-[18px] w-[18px]' />
+        </button>
+      </div>
 
-        <div
-          role='group'
-          aria-label='Calendar view'
-          className='inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5'
-        >
-          {VIEWS.map((item) => {
-            const active = view === item.id;
-            const btnClass = active
-              ? 'px-2.5 py-1 text-xs font-medium rounded-md transition-colors bg-white text-slate-900 shadow-sm'
-              : 'px-2.5 py-1 text-xs font-medium rounded-md transition-colors text-slate-600 hover:text-slate-900';
-            return (
-              <button
-                key={item.id}
-                type='button'
-                onClick={() => onChangeView(item.id)}
-                aria-pressed={active}
-                title={item.label + ' view (' + item.shortcut + ')'}
-                className={btnClass}
-              >
-                {item.label}
-              </button>
-            );
-          })}
+      <div className='col-span-2 md:col-span-1 flex items-center gap-1 min-w-0 xl:flex-1'>
+        <button type='button' onClick={() => onNavigate('today')} title='Jump to today (T)'
+          className='h-9 shrink-0 rounded-lg border border-slate-200 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50'>Today</button>
+        <div className='flex shrink-0'>
+          <button type='button' onClick={() => onNavigate('prev')} aria-label='Previous period' className={iconButton}>
+            <ChevronLeft className='h-4 w-4' />
+          </button>
+          <button type='button' onClick={() => onNavigate('next')} aria-label='Next period' className={iconButton}>
+            <ChevronRight className='h-4 w-4' />
+          </button>
         </div>
+        <h1 aria-live='polite' className='text-sm sm:text-base font-semibold leading-tight tracking-tight text-slate-900'>{rangeLabel}</h1>
+      </div>
 
-        <select
-          aria-label='Timezone'
-          value={timezone}
-          onChange={(e) => onChangeTimezone(e.target.value)}
-          className='hidden xl:block max-w-[165px] px-2 py-1.5 text-xs rounded-md border border-slate-200 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500'
-        >
-          {tzOptions.map((tz) => (
-            <option key={tz} value={tz}>
-              {tz}
-            </option>
+      <div className='col-span-2 md:col-span-1 flex items-center justify-between gap-2 min-w-0 md:justify-end'>
+        <div role='group' aria-label='Calendar view' className='inline-flex shrink-0 rounded-lg bg-slate-100 p-1'>
+          {VIEWS.map((item) => (
+            <button key={item.id} type='button' onClick={() => onChangeView(item.id)}
+              aria-pressed={view === item.id} title={`${item.label} view (${item.shortcut})`}
+              className={'rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ' +
+                (view === item.id ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600 hover:text-slate-900')}>
+              {item.label}
+            </button>
           ))}
+        </div>
+        <select aria-label='Timezone' value={timezone} onChange={(e) => onChangeTimezone(e.target.value)}
+          className='h-9 min-w-0 max-w-[165px] rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700'>
+          {getTimezoneOptions(timezone).map((tz) => <option key={tz} value={tz}>{tz}</option>)}
         </select>
-
-        <button
-          type='button'
-          onClick={onSync}
-          disabled={isSyncing}
-          title={'Sync with CalDAV server (' + syncLabel + ')'}
-          className='inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-60'
-        >
-          <RefreshCw
-            className={isSyncing ? 'w-3.5 h-3.5 animate-spin text-brand-600' : 'w-3.5 h-3.5'}
-          />
-          <span className='hidden lg:inline'>{syncLabel}</span>
-        </button>
-
-        <button
-          type='button'
-          onClick={onNewEvent}
-          title='New event (N)'
-          className='inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md bg-brand-600 hover:bg-brand-700 text-white transition-colors'
-        >
-          <Plus className='w-3.5 h-3.5' />
-          <span className='hidden sm:inline'>New</span>
-        </button>
-
-        <button
-          type='button'
-          onClick={onToggleTodoPanel}
-          title={todoPanelOpen ? 'Hide tasks sidebar' : 'Show tasks sidebar'}
-          className={
-            todoPanelOpen
-              ? 'p-1.5 rounded-md border transition-colors border-brand-200 bg-brand-50 text-brand-700'
-              : 'p-1.5 rounded-md border transition-colors border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-          }
-        >
-          <PanelRight className='w-4 h-4' />
-        </button>
-
-        <button
-          type='button'
-          onClick={onLogout}
-          title={'Disconnect (' + account.username + ')'}
-          className='p-1.5 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors'
-        >
-          <LogOut className='w-4 h-4' />
-        </button>
       </div>
     </header>
   );

@@ -1,4 +1,19 @@
 import { z } from 'zod';
+import { parseDavUrl } from '../caldav/url.js';
+
+const AllowedOrigins = z.string().trim().transform((value, ctx) => {
+  if (!value) return [];
+  const origins: string[] = [];
+  for (const entry of value.split(',')) {
+    const url = parseDavUrl(entry.trim());
+    if (!url || url.href !== `${url.origin}/`) {
+      ctx.addIssue({ code: 'custom', message: 'Expected comma-separated HTTP(S) origins without credentials, paths, queries or fragments' });
+      return z.NEVER;
+    }
+    origins.push(url.origin);
+  }
+  return origins;
+});
 
 const BooleanStringSchema = z
   .enum(['true', 'false', '1', '0'])
@@ -17,6 +32,7 @@ export const EnvSchema = z.object({
   COOKIE_SECURE: BooleanStringSchema,
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   CORS_ORIGIN: z.string().optional().default(''),
+  CALDAV_ALLOWED_ORIGINS: AllowedOrigins.optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

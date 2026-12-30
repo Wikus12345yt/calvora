@@ -267,11 +267,11 @@ export function EventModal({
       role='dialog'
       aria-modal='true'
       aria-label={mode === 'create' ? 'Create event' : 'Edit event'}
-      className='fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4'
+      className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-4'
       onClick={onClose}
     >
       <div
-        className='w-full max-w-lg rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden'
+        className='w-full max-w-lg max-h-[94dvh] flex flex-col rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden'
         onClick={(e) => e.stopPropagation()}
       >
         <div className='flex items-center justify-between px-5 py-3.5 border-b border-slate-100'>
@@ -292,7 +292,7 @@ export function EventModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className='p-5 space-y-4 max-h-[80vh] overflow-y-auto'>
+        <form onSubmit={handleSubmit} className='p-4 sm:p-5 space-y-4 min-h-0 overflow-y-auto'>
           <div>
             <input
               type='text'
@@ -386,7 +386,7 @@ export function EventModal({
             </label>
 
             {isAllDay ? (
-              <div className='grid grid-cols-2 gap-3'>
+              <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
                 <div>
                   <label className='block text-[11px] font-medium text-slate-500 mb-1'>
                     Start date
@@ -534,7 +534,7 @@ export function EventModal({
             </div>
           )}
 
-          <div className='flex items-center justify-between pt-2 border-t border-slate-100'>
+          <div className='flex flex-wrap gap-2 items-center justify-between pt-2 border-t border-slate-100'>
             <div>
               {mode === 'edit' && !isReadOnly && (
                 <button

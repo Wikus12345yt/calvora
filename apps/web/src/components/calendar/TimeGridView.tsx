@@ -52,6 +52,13 @@ export function TimeGridView({
   }, []);
 
   useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || days.length <= 1 || el.scrollWidth <= el.clientWidth) return;
+    const col = el.querySelector<HTMLElement>(`[data-grid-date="${todayDateKey}"]`);
+    el.scrollLeft = col ? Math.max(0, col.offsetLeft - 72) : 0;
+  }, [days, todayDateKey]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
@@ -99,97 +106,103 @@ export function TimeGridView({
   };
 
   const gridColsStyle = {
-    gridTemplateColumns: '56px repeat(' + days.length + ', minmax(0, 1fr))',
+    gridTemplateColumns:
+      days.length > 1
+        ? '56px repeat(' + days.length + ', minmax(112px, 1fr))'
+        : '56px minmax(0, 1fr)',
   };
 
   return (
-    <div className='flex-1 flex flex-col min-h-0 bg-white'>
-      <div className='grid border-b border-slate-200 bg-white shrink-0' style={gridColsStyle}>
-        <div className='border-r border-slate-200 px-1.5 py-2 flex items-end justify-end'>
-          <span className='text-[10px] font-medium text-slate-400 uppercase'>Time</span>
-        </div>
-        {dayColumns.map((col) => {
-          const badgeCls = col.isToday
-            ? 'mt-0.5 w-7 h-7 rounded-full bg-brand-600 text-white text-sm font-semibold flex items-center justify-center'
-            : 'mt-0.5 w-7 h-7 rounded-full text-slate-800 text-sm font-semibold flex items-center justify-center';
-          return (
-            <div
-              key={col.dateKey}
-              className='border-r border-slate-100 last:border-r-0 py-2 px-1 flex flex-col items-center'
-            >
-              <span
-                className={
-                  col.isToday
-                    ? 'text-[11px] font-semibold uppercase tracking-wide text-brand-600'
-                    : 'text-[11px] font-medium uppercase tracking-wide text-slate-500'
-                }
-              >
-                {col.label.weekday}
-              </span>
-              <span className={badgeCls}>{col.label.day}</span>
-            </div>
-          );
-        })}
-      </div>
-
-      {hasAnyAllDay && (
-        <div
-          className='grid border-b border-slate-200 bg-slate-50/50 shrink-0'
-          style={gridColsStyle}
-        >
-          <div className='border-r border-slate-200 px-1.5 py-1.5 text-[10px] text-slate-400 text-right'>
-            All-day
-          </div>
-          {dayColumns.map((col) => (
-            <div
-              key={col.dateKey}
-              onClick={() => handleAllDayClick(col.dateKey)}
-              className='border-r border-slate-100 last:border-r-0 p-1 space-y-1 min-h-[28px] cursor-pointer hover:bg-slate-100/50'
-            >
-              {col.allDay.map((ev) => {
-                const cal = calendarsById.get(ev.calendarId);
-                const color = cal?.color ?? '#2563eb';
+    <div className='flex-1 flex flex-col min-h-0 min-w-0 bg-white'>
+      <div ref={scrollRef} className='flex-1 overflow-auto relative min-h-0 min-w-0'>
+        <div className={days.length > 1 ? 'min-w-[840px]' : 'w-full'}>
+          <div className='sticky top-0 z-30 bg-white'>
+            <div className='grid border-b border-slate-200 bg-white' style={gridColsStyle}>
+              <div className='sticky left-0 z-40 bg-white border-r border-slate-200 px-1.5 py-2 flex items-end justify-end'>
+                <span className='text-[10px] font-medium text-slate-400 uppercase'>Time</span>
+              </div>
+              {dayColumns.map((col) => {
+                const badgeCls = col.isToday
+                  ? 'mt-0.5 w-7 h-7 rounded-full bg-brand-600 text-white text-sm font-semibold flex items-center justify-center'
+                  : 'mt-0.5 w-7 h-7 rounded-full text-slate-800 text-sm font-semibold flex items-center justify-center';
                 return (
-                  <button
-                    key={ev.id}
-                    type='button'
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectEvent(ev);
-                    }}
-                    className='w-full text-left text-[11px] font-medium text-white rounded px-1.5 py-0.5 truncate hover:brightness-95'
-                    style={{ backgroundColor: color }}
+                  <div
+                    key={col.dateKey}
+                    className='border-r border-slate-100 last:border-r-0 py-2 px-1 flex flex-col items-center'
                   >
-                    {ev.summary}
-                  </button>
+                    <span
+                      className={
+                        col.isToday
+                          ? 'text-[11px] font-semibold uppercase tracking-wide text-brand-600'
+                          : 'text-[11px] font-medium uppercase tracking-wide text-slate-500'
+                      }
+                    >
+                      {col.label.weekday}
+                    </span>
+                    <span className={badgeCls}>{col.label.day}</span>
+                  </div>
                 );
               })}
             </div>
-          ))}
-        </div>
-      )}
 
-      <div ref={scrollRef} className='flex-1 overflow-y-auto relative'>
-        <div className='grid relative' style={{ ...gridColsStyle, height: 24 * HOUR_HEIGHT }}>
-          <div className='border-r border-slate-200 bg-white relative select-none'>
-            {HOURS.map((hour) => (
+            {hasAnyAllDay && (
               <div
-                key={hour}
-                style={{ height: HOUR_HEIGHT }}
-                className='relative pr-2 text-right'
+                className='grid border-b border-slate-200 bg-slate-50/95'
+                style={gridColsStyle}
               >
-                {hour > 0 && (
-                  <span className='text-[10px] font-medium text-slate-400 -top-2 relative'>
-                    {pad2(hour)}:00
-                  </span>
-                )}
+                <div className='sticky left-0 z-40 bg-slate-50 border-r border-slate-200 px-1.5 py-1.5 text-[10px] text-slate-400 text-right'>
+                  All-day
+                </div>
+                {dayColumns.map((col) => (
+                  <div
+                    key={col.dateKey}
+                    onClick={() => handleAllDayClick(col.dateKey)}
+                    className='border-r border-slate-100 last:border-r-0 p-1 space-y-1 min-h-[28px] cursor-pointer hover:bg-slate-100/50'
+                  >
+                    {col.allDay.map((ev) => {
+                      const cal = calendarsById.get(ev.calendarId);
+                      const color = cal?.color ?? '#2563eb';
+                      return (
+                        <button
+                          key={ev.id}
+                          type='button'
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectEvent(ev);
+                          }}
+                          className='w-full text-left text-[11px] font-medium text-white rounded px-1.5 py-0.5 truncate hover:brightness-95'
+                          style={{ backgroundColor: color }}
+                        >
+                          {ev.summary}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
 
-          {dayColumns.map((col) => (
-            <div
-              key={col.dateKey}
+          <div className='grid relative' style={{ ...gridColsStyle, height: 24 * HOUR_HEIGHT }}>
+            <div className='sticky left-0 z-20 border-r border-slate-200 bg-white select-none'>
+              {HOURS.map((hour) => (
+                <div
+                  key={hour}
+                  style={{ height: HOUR_HEIGHT }}
+                  className='relative pr-2 text-right'
+                >
+                  {hour > 0 && (
+                    <span className='text-[10px] font-medium text-slate-400 -top-2 relative'>
+                      {pad2(hour)}:00
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {dayColumns.map((col) => (
+              <div
+                key={col.dateKey}
               data-grid-date={col.dateKey}
               {...columnHandlers(col.dateKey)}
               className={
@@ -209,7 +222,7 @@ export function TimeGridView({
 
               {col.isToday && (
                 <div
-                  className='absolute left-0 right-0 z-20 pointer-events-none flex items-center'
+                  className='absolute left-0 right-0 z-10 pointer-events-none flex items-center'
                   style={{ top: nowTopPx }}
                 >
                   <div className='w-2 h-2 rounded-full bg-rose-500 -ml-1' />
@@ -276,7 +289,7 @@ export function TimeGridView({
                       borderLeftColor: isConflict ? '#d97706' : color,
                     }}
                     className={
-                      'absolute z-10 text-left rounded-md border-l-[3px] px-1.5 py-0.5 overflow-hidden transition-shadow hover:shadow-md hover:z-30 ' +
+                      'absolute z-10 text-left rounded-md border-l-[3px] px-1.5 py-0.5 overflow-hidden transition-shadow hover:shadow-md hover:z-20 ' +
                       (canMove ? 'touch-none select-none cursor-grab active:cursor-grabbing ' : '') +
                       (isPending ? 'opacity-75 ring-1 ring-inset ring-brand-300' : '')
                     }
@@ -313,6 +326,7 @@ export function TimeGridView({
               })}
             </div>
           ))}
+          </div>
         </div>
       </div>
     </div>

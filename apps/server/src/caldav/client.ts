@@ -6,6 +6,7 @@ import {
   CaldavPreconditionError,
   CaldavSyncTokenExpiredError,
 } from './errors.js';
+import { parseDavUrl } from './url.js';
 import type {
   CaldavCredentials,
   CaldavDiscoveryResult,
@@ -56,7 +57,9 @@ export class CaldavClient {
     private readonly credentials: CaldavCredentials,
     options: CaldavClientOptions = {},
   ) {
-    this.baseUrl = new URL(credentials.serverUrl);
+    const base = parseDavUrl(credentials.serverUrl);
+    if (!base) throw new CaldavError('Invalid CalDAV server URL');
+    this.baseUrl = base;
     const token = Buffer.from(`${credentials.username}:${credentials.password}`, 'utf8').toString(
       'base64',
     );
@@ -65,12 +68,20 @@ export class CaldavClient {
     this.timeoutMs = options.timeoutMs ?? 20_000;
   }
 
+  private resolveResource(href: string, base = this.baseUrl): URL {
+    const url = parseDavUrl(href, base);
+    if (!url || url.origin !== this.baseUrl.origin) {
+      throw new CaldavError('CalDAV resource must use the configured server origin');
+    }
+    return url;
+  }
+
   resolveUrl(hrefOrUrl: string): string {
-    return new URL(hrefOrUrl, this.baseUrl).toString();
+    return this.resolveResource(hrefOrUrl).href;
   }
 
   resolvePath(hrefOrUrl: string): string {
-    return new URL(hrefOrUrl, this.baseUrl).pathname;
+    return this.resolveResource(hrefOrUrl).pathname;
   }
 
   private async request(
@@ -82,36 +93,43 @@ export class CaldavClient {
       allowStatuses?: number[];
     } = {},
   ): Promise<Response> {
-    const url = this.resolveUrl(hrefOrUrl);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let url = this.resolveResource(hrefOrUrl);
+    const signal = AbortSignal.timeout(this.timeoutMs);
+    const init: RequestInit = {
+      method,
+      headers: {
+        Authorization: this.authHeader,
+        'User-Agent': 'Calvora/0.1 (CalDAV)',
+        ...options.headers,
+      },
+      body: options.body,
+      signal,
+      redirect: 'manual',
+    };
 
     try {
-      const response = await this.fetchImpl(url, {
-        method,
-        headers: {
-          Authorization: this.authHeader,
-          'User-Agent': 'Calvora/0.1 (CalDAV)',
-          ...options.headers,
-        },
-        body: options.body,
-        signal: controller.signal,
-        redirect: 'follow',
-      });
-
-      if (response.status === 401 || response.status === 403) {
-        if (options.allowStatuses?.includes(response.status)) {
-          return response;
+      // A redirect must never forward credentials or calendar data to another origin.
+      for (let redirects = 0; ; redirects++) {
+        const response = await this.fetchImpl(url.href, init);
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+          const location = response.headers.get('location');
+          await response.body?.cancel();
+          if (!location || redirects >= 5 || (response.status === 303 && method !== 'GET')) {
+            throw new CaldavError('Invalid or excessive CalDAV redirects');
+          }
+          url = this.resolveResource(location, url);
+          continue;
         }
-        throw new CaldavAuthError();
+        if ((response.status === 401 || response.status === 403) &&
+            !options.allowStatuses?.includes(response.status)) {
+          await response.body?.cancel();
+          throw new CaldavAuthError();
+        }
+        return response;
       }
-
-      return response;
     } catch (err) {
       if (err instanceof CaldavError) throw err;
-      throw new CaldavNetworkError(`Failed to reach CalDAV server at ${url}`, err);
-    } finally {
-      clearTimeout(timer);
+      throw new CaldavNetworkError('Failed to reach CalDAV server', err);
     }
   }
 

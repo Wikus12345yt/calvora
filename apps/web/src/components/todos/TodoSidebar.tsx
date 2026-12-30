@@ -143,7 +143,7 @@ export function TodoSidebar({
   };
 
   return (
-    <aside className='w-80 border-l border-slate-200 bg-slate-50/70 flex flex-col shrink-0 min-h-0'>
+    <aside aria-label='Task list' className='w-full xl:w-80 border-l border-slate-200 bg-slate-50/70 flex flex-col flex-1 xl:flex-none min-h-0'>
       <div className='px-4 py-3 border-b border-slate-200 bg-white flex items-center justify-between'>
         <div>
           <h2 className='text-sm font-semibold text-slate-900'>Tasks (VTODO)</h2>

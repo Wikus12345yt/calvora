@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Calendar, Lock, Server, ShieldCheck, Loader2 } from 'lucide-react';
+import { Lock, Server, ShieldCheck, Loader2 } from 'lucide-react';
+import { ThemeToggle } from '../layout/ThemeToggle';
 import { useConnectMutation } from '../../api/queries';
 import { ApiClientError } from '../../api/client';
 import { detectBrowserTimezone, getTimezoneOptions } from '../../lib/datetime';
@@ -49,15 +50,16 @@ export function ConnectScreen() {
   const displayedError = clientError ?? serverError;
 
   return (
-    <div className='min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/40 to-slate-100 flex items-center justify-center p-4'>
-      <div className='w-full max-w-md'>
+    <div className='min-h-dvh bg-gradient-to-br from-slate-50 via-brand-50/60 to-slate-100 flex items-center justify-center p-4'>
+      <div className='relative w-full max-w-md'>
+        <div className='absolute top-0 right-0'>
+          <ThemeToggle />
+        </div>
         <div className='text-center mb-6'>
-          <div className='inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-brand-600 text-white shadow-sm mb-3'>
-            <Calendar className='w-6 h-6' />
-          </div>
-          <h1 className='text-2xl font-semibold tracking-tight text-slate-900'>Calvora</h1>
+          <img src='/assets/calvora.svg' alt='' width='52' height='52' className='mx-auto mb-3' />
+          <h1 className='text-3xl font-semibold tracking-tight text-slate-900'>Calvora</h1>
           <p className='text-sm text-slate-600 mt-1'>
-            Fast, local-first CalDAV web client for Radicale &amp; Baikal
+            Connect your Radicale or Baïkal calendar.
           </p>
         </div>
 
@@ -83,7 +85,7 @@ export function ConnectScreen() {
                 />
               </div>
               <p className='text-xs text-slate-500 mt-1'>
-                Supports auto-discovery via PROPFIND and /.well-known/caldav.
+                Enter your CalDAV server address. Calvora will find your calendars.
               </p>
             </div>
 
@@ -102,7 +104,7 @@ export function ConnectScreen() {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder='testuser'
+                  placeholder='Username'
                   className='w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500'
                 />
               </div>
@@ -179,8 +181,7 @@ export function ConnectScreen() {
           <div className='mt-5 pt-4 border-t border-slate-100 flex items-start gap-2.5 text-xs text-slate-500'>
             <ShieldCheck className='w-4 h-4 text-emerald-600 shrink-0 mt-0.5' />
             <p>
-              Credentials are encrypted at rest with AES-256-GCM in your local SQLite database. Zero
-              telemetry, zero external CDNs.
+              Your CalDAV password is encrypted on your Calvora server. No telemetry or external CDNs.
             </p>
           </div>
         </div>

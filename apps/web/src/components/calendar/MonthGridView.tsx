@@ -81,13 +81,13 @@ export function MonthGridView({
           const visible = cell.events.slice(0, MAX_VISIBLE_PER_DAY);
           const overflow = cell.events.length - visible.length;
           const cellCls = cell.inMonth
-            ? 'border-r border-b border-slate-100 p-1.5 flex flex-col min-h-0 overflow-hidden transition-colors hover:bg-slate-50/60 bg-white'
-            : 'border-r border-b border-slate-100 p-1.5 flex flex-col min-h-0 overflow-hidden transition-colors hover:bg-slate-50/60 bg-slate-50/40';
+            ? 'border-r border-b border-slate-100 p-0.5 sm:p-1.5 flex flex-col min-h-0 min-w-0 overflow-hidden transition-colors hover:bg-slate-50/60 bg-white'
+            : 'border-r border-b border-slate-100 p-0.5 sm:p-1.5 flex flex-col min-h-0 min-w-0 overflow-hidden transition-colors hover:bg-slate-50/60 bg-slate-50/40';
           const dayBtnCls = cell.isToday
-            ? 'w-6 h-6 rounded-full bg-brand-600 text-white text-xs font-semibold flex items-center justify-center'
+            ? 'w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-brand-600 text-white text-[11px] sm:text-xs font-semibold flex items-center justify-center'
             : cell.inMonth
-              ? 'w-6 h-6 rounded-full text-slate-800 hover:bg-slate-200/70 text-xs font-medium flex items-center justify-center'
-              : 'w-6 h-6 rounded-full text-slate-400 hover:bg-slate-200/70 text-xs font-medium flex items-center justify-center';
+              ? 'w-5 h-5 sm:w-6 sm:h-6 rounded-full text-slate-800 hover:bg-slate-200/70 text-[11px] sm:text-xs font-medium flex items-center justify-center'
+              : 'w-5 h-5 sm:w-6 sm:h-6 rounded-full text-slate-400 hover:bg-slate-200/70 text-[11px] sm:text-xs font-medium flex items-center justify-center';
 
           return (
             <div
@@ -95,7 +95,7 @@ export function MonthGridView({
               onDoubleClick={() => handleCellDoubleClick(cell.dateKey)}
               className={cellCls}
             >
-              <div className='flex items-center justify-between mb-1'>
+              <div className='flex items-center justify-between mb-0.5 sm:mb-1'>
                 <button
                   type='button'
                   onClick={() => onSelectDay(cell.dateKey)}
@@ -122,9 +122,10 @@ export function MonthGridView({
                         key={ev.id}
                         type='button'
                         onClick={() => onSelectEvent(ev)}
+                        title={ev.summary}
                         style={{ backgroundColor: color }}
                         className={
-                          'w-full text-left text-[11px] font-medium text-white rounded px-1.5 py-0.5 truncate block hover:brightness-95' +
+                          'w-full text-left text-[10px] sm:text-[11px] leading-tight font-medium text-white rounded px-1 sm:px-1.5 py-0.5 truncate block hover:brightness-95' +
                           pendingCls
                         }
                       >
@@ -133,13 +134,15 @@ export function MonthGridView({
                     );
                   }
 
+                  const startTime = formatTimeInTimezone(ev.startUtcMs, timezone);
                   return (
                     <button
                       key={ev.id}
                       type='button'
                       onClick={() => onSelectEvent(ev)}
+                      title={`${startTime} ${ev.summary}`}
                       className={
-                        'w-full text-left text-[11px] rounded px-1 py-0.5 flex items-center gap-1 truncate hover:bg-slate-100' +
+                        'w-full text-left text-[10px] sm:text-[11px] leading-tight rounded px-0.5 sm:px-1 py-px sm:py-0.5 flex items-center gap-0.5 sm:gap-1 min-w-0 hover:bg-slate-100' +
                         pendingCls
                       }
                     >
@@ -147,12 +150,14 @@ export function MonthGridView({
                         className='w-1.5 h-1.5 rounded-full shrink-0'
                         style={{ backgroundColor: color }}
                       />
-                      <span className='text-[10px] text-slate-500 shrink-0'>
-                        {formatTimeInTimezone(ev.startUtcMs, timezone)}
+                      <span className='hidden sm:inline text-[10px] text-slate-500 shrink-0'>
+                        {startTime}
                       </span>
-                      <span className='text-slate-800 font-medium truncate'>{ev.summary}</span>
+                      <span className='text-slate-800 font-medium truncate min-w-0'>
+                        {ev.summary}
+                      </span>
                       {ev.isRecurring && (
-                        <Repeat className='w-2.5 h-2.5 text-slate-400 shrink-0 ml-auto' />
+                        <Repeat className='hidden sm:block w-2.5 h-2.5 text-slate-400 shrink-0 ml-auto' />
                       )}
                     </button>
                   );
@@ -162,7 +167,7 @@ export function MonthGridView({
                   <button
                     type='button'
                     onClick={() => onSelectDay(cell.dateKey)}
-                    className='w-full text-left text-[10px] font-medium text-brand-600 hover:underline px-1'
+                    className='w-full text-left text-[10px] leading-tight font-medium text-brand-600 hover:underline px-0.5 sm:px-1 truncate'
                   >
                     +{overflow} more
                   </button>

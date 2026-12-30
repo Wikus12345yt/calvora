@@ -2,13 +2,18 @@ import { test, expect, type Page } from '@playwright/test';
 
 test.use({ baseURL: 'http://127.0.0.1:5173', timezoneId: 'Europe/Warsaw' });
 
-async function login(page: Page) {
+async function connect(page: Page) {
   await page.goto('/');
   await expect(page.getByLabel('CalDAV Server URL')).toHaveValue('http://radicale:5232/');
   await page.getByLabel('Username').fill('testuser');
   await page.getByLabel('Password').fill('testpass');
   await page.getByLabel('Display Timezone').selectOption('Europe/Warsaw');
   await page.getByRole('button', { name: 'Connect CalDAV Account' }).click();
+  await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+}
+
+async function login(page: Page) {
+  await connect(page);
   await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
   await expect(page.getByLabel('Timezone', { exact: true })).toHaveValue('Europe/Warsaw');
 }
@@ -130,4 +135,102 @@ test('schedules a task, cancels a drag, moves across days and resizes the saved 
   await expect(event).toHaveCount(0);
   await page.getByTitle('Disconnect (testuser)').click();
   await expect(page.getByLabel('Username')).toBeVisible();
+});
+
+
+test.describe('compact layout', () => {
+  test.use({ hasTouch: true, isMobile: true, colorScheme: 'light' });
+
+  test('keeps timed events readable and selectable on a narrow phone', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.clock.setFixedTime(new Date('2026-10-14T10:00:00+02:00'));
+    const connected = page.waitForResponse(r => r.url().endsWith('/api/auth/connect'));
+    await connect(page);
+    const { calendars } = await (await connected).json() as {
+      calendars: Array<{ id: string; displayName: string; visible: boolean }>;
+    };
+    const calendar = calendars.find(c => c.displayName === 'Calvora Dev' && c.visible);
+    if (!calendar) throw new Error('Missing visible development calendar');
+
+    const summary = `Review ${crypto.randomUUID().slice(0, 5)}`;
+    const created = await page.request.post('/api/events', {
+      data: {
+        calendarId: calendar.id, summary, timezone: 'Europe/Warsaw',
+        start: '2026-10-14T08:00:00.000Z', end: '2026-10-14T09:30:00.000Z',
+      },
+    });
+    expect(created.status()).toBe(201);
+    const { event } = await created.json();
+    try {
+      await page.reload();
+      const title = page.getByRole('main').getByText(summary, { exact: true });
+      await expect(title).toBeVisible();
+      await title.scrollIntoViewIfNeeded();
+      await expect(title).toBeInViewport();
+      expect.soft(await title.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+        'A short event title should fit its week column').toBe(true);
+
+      const month = page.getByRole('group', { name: 'Calendar view' })
+        .getByRole('button', { name: 'Month' });
+      await write(page, 'PATCH', 'auth/preferences', () => month.tap());
+      await expect(page.locator('[data-grid-date]')).toHaveCount(0);
+      await expect(title).toBeVisible();
+      await expect(title).toBeInViewport();
+      await title.tap();
+      const editor = page.getByRole('dialog');
+      await expect(editor.getByPlaceholder('Add title')).toHaveValue(summary);
+      await editor.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(editor).toBeHidden();
+    } finally {
+      const removed = await page.request.delete(`/api/events/${encodeURIComponent(event.uid)}`, {
+        params: { calendarId: calendar.id, etag: event.etag },
+      });
+      expect(removed.status()).toBe(200);
+      await page.request.post('/api/auth/logout');
+    }
+  });
+
+  for (const viewport of [{ width: 360, height: 740 }, { width: 820, height: 1024 }]) {
+    test('theme, navigation and drawers at ' + viewport.width + 'px', async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Switch to dark mode' }).tap();
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+      await connect(page);
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+      await expect(page.getByLabel('Toggle Calvora Dev')).toBeHidden();
+      await page.getByRole('button', { name: 'Open calendars' }).tap();
+      const calendars = page.getByRole('dialog', { name: 'Calendars' });
+      await expect(calendars.getByLabel('Toggle Calvora Dev')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(calendars).toBeHidden();
+      await page.getByRole('button', { name: 'Show tasks sidebar' }).tap();
+      const tasks = page.getByRole('dialog', { name: 'Tasks' });
+      await expect(tasks.getByPlaceholder('Add a task...')).toBeVisible();
+      await tasks.getByRole('button', { name: 'Close tasks' }).tap();
+      await expect(tasks).toBeHidden();
+
+      const views = page.getByRole('group', { name: 'Calendar view' });
+      for (const view of ['Day', 'Month', 'Week']) {
+        await write(page, 'PATCH', 'auth/preferences', () => views.getByRole('button', { name: view }).tap());
+        await expect(views.getByRole('button', { name: view, pressed: true })).toBeVisible();
+        const overflow = await page.locator('header, main, body').evaluateAll(elements =>
+          elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.tagName));
+        expect(overflow).toEqual([]);
+      }
+
+      await page.getByRole('button', { name: 'New event', exact: true }).tap();
+      const modal = page.getByRole('dialog', { name: 'Create event' });
+      await expect(modal.getByPlaceholder('Add title')).toBeVisible();
+      expect(await modal.locator('form').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await modal.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(modal).toBeHidden();
+      await page.getByRole('button', { name: 'Switch to light mode' }).tap();
+      await page.reload();
+      await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+      await page.getByRole('button', { name: 'Disconnect' }).tap();
+      await expect(page.getByLabel('Username')).toBeVisible();
+    });
+  }
 });
