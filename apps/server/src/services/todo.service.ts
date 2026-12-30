@@ -335,7 +335,11 @@ export async function timeBlockTodo(
     })
     .from(todos)
     .innerJoin(calendarObjects, eq(todos.objectId, calendarObjects.id))
-    .where(and(eq(todos.uid, uid), inArray(todos.calendarId, accountCalIds)))
+    .where(and(
+      eq(todos.uid, uid),
+      inArray(todos.calendarId, accountCalIds),
+      input.sourceCalendarId ? eq(todos.calendarId, input.sourceCalendarId) : undefined,
+    ))
     .get();
 
   if (!todoRow) {

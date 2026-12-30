@@ -5,7 +5,6 @@ import type {
   CreateTodoRequest,
   EventOccurrenceDto,
   RecurrenceEditScope,
-  TodoDto,
   UpdateEventRequest,
   UpdateTodoRequest,
 } from '@calvora/shared';
@@ -39,6 +38,7 @@ import { CalendarSidebar } from './components/layout/CalendarSidebar';
 import { TopBar } from './components/layout/TopBar';
 import { TodoSidebar } from './components/todos/TodoSidebar';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import type { ComputedTimeRange, DraggedTodoPayload } from './lib/dnd';
 import {
   addDaysToDateKey,
   addMonthsToDateKey,
@@ -397,23 +397,49 @@ export function App() {
     [deleteTodoMutation, showNotice],
   );
 
-  const handleQuickTimeBlock = useCallback(
-    (todo: TodoDto) => {
+  const handleChangeEventTime = (event: EventOccurrenceDto, range: ComputedTimeRange) => {
+    if (event.isRecurring && !event.recurrenceId) return;
+    updateEventMutation.mutate({
+      uid: event.uid,
+      payload: {
+        calendarId: event.calendarId,
+        etag: event.etag,
+        scope: event.isRecurring ? 'this' : 'all',
+        recurrenceId: event.recurrenceId,
+        start: range.startIso,
+        end: range.endIso,
+      },
+    }, {
+      onError: (err) => {
+        if (err instanceof ApiClientError && err.status === 409) setConflictsOpen(true);
+        showNotice('error', `Could not reschedule event: ${formatError(err)}`);
+      },
+    });
+  };
+
+  const handleTimeBlock = useCallback(
+    (source: DraggedTodoPayload, range?: ComputedTimeRange) => {
+      const todo = todos.find((item) => item.uid === source.uid && item.calendarId === source.calendarId);
+      if (!todo || todo.syncStatus !== 'synced' || todo.status === 'COMPLETED' || todo.status === 'CANCELLED') {
+        showNotice('error', 'This task is no longer available for scheduling.');
+        return;
+      }
       const preferredCal = calendarsById.get(todo.calendarId);
       const targetCal =
-        preferredCal && preferredCal.supportsVevent && !preferredCal.readOnly
+        preferredCal?.visible && preferredCal.supportsVevent && !preferredCal.readOnly
           ? preferredCal
-          : calendars.find((c) => c.supportsVevent && !c.readOnly);
+          : calendars.find((c) => c.visible && c.supportsVevent && !c.readOnly);
 
       if (!targetCal) {
-        showNotice('error', 'No writable calendar available for time-blocking.');
+        showNotice('error', 'Show a writable event calendar to schedule a task.');
         return;
       }
 
-      const slot = computeDefaultSlot(anchorDateKey, timezone, todo.estimatedMinutes || 30);
+      const slot = range ?? computeDefaultSlot(anchorDateKey, timezone, todo.estimatedMinutes || 30);
       timeBlockMutation.mutate(
         {
           uid: todo.uid,
+          summary: todo.summary,
           payload: {
             sourceCalendarId: todo.calendarId,
             targetCalendarId: targetCal.id,
@@ -429,7 +455,7 @@ export function App() {
         },
       );
     },
-    [calendars, calendarsById, anchorDateKey, timezone, timeBlockMutation, showNotice],
+    [todos, calendars, calendarsById, anchorDateKey, timezone, timeBlockMutation, showNotice],
   );
 
   const handleResolveConflict = useCallback(
@@ -559,6 +585,8 @@ export function App() {
             />
           ) : (
             <TimeGridView
+              onChangeEventTime={handleChangeEventTime}
+              onDropTodo={handleTimeBlock}
               days={viewRange.visibleDays}
               todayDateKey={todayDateKey}
               timezone={timezone}
@@ -572,6 +600,7 @@ export function App() {
 
         {todoPanelOpen && (
           <TodoSidebar
+            hasTimeGrid={view !== 'month'}
             todos={todos}
             calendars={calendars}
             timezone={timezone}
@@ -580,7 +609,7 @@ export function App() {
             onCreateTodo={handleCreateTodo}
             onUpdateTodo={handleUpdateTodo}
             onDeleteTodo={handleDeleteTodo}
-            onQuickTimeBlock={handleQuickTimeBlock}
+            onQuickTimeBlock={handleTimeBlock}
           />
         )}
       </div>

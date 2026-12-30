@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { addMonthsToDateKey, getViewRange, layoutDayEvents } from './datetime';
 
 describe('calendar views', () => {
+  it.each(['2026-03-29', '2026-10-25'])('keeps 10:00 aligned to the grid on %s', (date) => {
+    const zone = 'Europe/Warsaw';
+    const { startMs, endMs } = getViewRange('day', date, zone);
+    const startUtcMs = Date.parse(date + (date.includes('-03-') ? 'T08:00:00Z' : 'T09:00:00Z'));
+    const [slot] = layoutDayEvents([{ startUtcMs, endUtcMs: startUtcMs + 3_600_000 }], startMs, endMs, zone);
+    expect(slot?.startMin).toBe(600);
+    expect(slot?.endMin).toBe(660);
+  });
+
   it('starts on Monday and ends at the next local Monday across New Year', () => {
     const week = getViewRange('week', '2025-01-01', 'Europe/Warsaw');
     expect(week.visibleDays).toHaveLength(7);

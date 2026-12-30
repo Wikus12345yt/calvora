@@ -350,20 +350,27 @@ export interface PositionedEvent<T> {
   totalColumns: number;
 }
 
+// The grid always displays local clock hours, even on 23/25-hour days.
+export function minuteOnDay(ms: number, dayStartMs: number, dayEndMs: number, timezone: string): number {
+  if (ms <= dayStartMs) return 0;
+  if (ms >= dayEndMs) return 1440;
+  if (dayEndMs - dayStartMs === 86_400_000) return (ms - dayStartMs) / 60_000;
+  const { hour, minute, second } = getZonedParts(ms, timezone);
+  return hour * 60 + minute + second / 60;
+}
+
 export function layoutDayEvents<T extends { startUtcMs: number; endUtcMs: number }>(
   items: T[],
   dayStartMs: number,
   dayEndMs: number,
+  timezone = 'UTC',
 ): PositionedEvent<T>[] {
-  const dayDurationMs = Math.max(1, dayEndMs - dayStartMs);
   const normalized = items
     .filter((item) => item.endUtcMs > dayStartMs && item.startUtcMs < dayEndMs)
     .map((item) => {
-      const clampedStart = Math.max(item.startUtcMs, dayStartMs);
-      const clampedEnd = Math.min(item.endUtcMs, dayEndMs);
-      const startMin = ((clampedStart - dayStartMs) / dayDurationMs) * 1440;
-      const rawEndMin = ((clampedEnd - dayStartMs) / dayDurationMs) * 1440;
-      const endMin = Math.max(startMin + 15, Math.min(1440, rawEndMin));
+      const startMin = minuteOnDay(item.startUtcMs, dayStartMs, dayEndMs, timezone);
+      const rawEndMin = minuteOnDay(item.endUtcMs, dayStartMs, dayEndMs, timezone);
+      const endMin = Math.min(1440, Math.max(startMin + 15, rawEndMin));
       return { item, startMin, endMin };
     })
     .sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);

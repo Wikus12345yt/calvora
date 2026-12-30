@@ -500,11 +500,23 @@ describe('CalDAV Sync Engine, ETag 412 Conflict Handling & REST API', () => {
     const { todo } = (await createTodoRes.json()) as { todo: { uid: string; summary: string } };
     expect(todo.summary).toBe('Write CalDAV sync tests');
 
+    const wrongSource = await app.request(`/api/todos/${encodeURIComponent(todo.uid)}/time-block`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({
+        sourceCalendarId: 'other-calendar',
+        targetCalendarId: calendarId,
+        start: '2026-07-02T13:00:00Z',
+        end: '2026-07-02T14:30:00Z',
+      }),
+    });
+    expect(wrongSource.status).toBe(404);
+
     const tbRes = await app.request(`/api/todos/${encodeURIComponent(todo.uid)}/time-block`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie },
       body: JSON.stringify({
-        todoCalendarId: calendarId,
+        sourceCalendarId: calendarId,
         targetCalendarId: calendarId,
         start: '2026-07-02T13:00:00Z',
         end: '2026-07-02T14:30:00Z',

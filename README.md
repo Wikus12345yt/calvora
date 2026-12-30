@@ -4,6 +4,62 @@
 
 [MIT License](LICENSE) · [Architecture](docs/ARCHITECTURE_PHASE_1.md) · [Roadmap](#project-roadmap)
 
+## Deploy with Docker Compose
+
+Calvora is a **client**, not a CalDAV server. Use an existing CalDAV account, or try the [development stack with Radicale](#run-locally-with-docker). The production image serves the React app and `/api` from one Node.js process. No separate Vite server is needed.
+
+On a host with Docker Compose v2 and OpenSSL, start from a fresh checkout:
+
+```sh
+git clone https://github.com/Wikus12345yt/calvora.git
+cd calvora
+# First installation only. Never overwrite an existing secret.
+(umask 077; set -C; printf 'APP_SECRET=%s\n' "$(openssl rand -hex 32)" > .env)
+docker compose up -d --build --wait
+docker compose ps
+curl -fsS http://127.0.0.1:3001/api/health
+```
+
+Forward **HTTPS** from a reverse proxy on the same host to `http://127.0.0.1:3001` at the site root. Keep the instance private or restrict access at the proxy: the login form lets a user specify a server for the backend to contact. Use the CalDAV URL reachable **from the container**; `localhost` there is Calvora itself. Prefer HTTPS for the upstream connection too.
+
+| `.env` setting | Default | Purpose |
+| --- | --- | --- |
+| `APP_SECRET` | Required | Random, persistent secret of at least 32 characters. Losing it makes stored CalDAV passwords unreadable. |
+| `CALVORA_PORT` | `3001` | Host port, published on `127.0.0.1` only. |
+| `COOKIE_SECURE` | `true` | Require HTTPS for the session cookie. Disable only for isolated HTTP testing. |
+| `SESSION_TTL_DAYS` | `30` | Session lifetime, 1–365 days. |
+
+### AMD64 and ARM64 builds
+
+Compose builds for the host by default. To export both Linux variants as a local OCI archive, use a Buildx builder with multi-platform support:
+
+```sh
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -t calvora:local --output type=oci,dest=calvora.oci.tar .
+```
+
+The build runs on the builder's architecture. Cross-building requires the `better-sqlite3` prebuilt binding for the target; if it is unavailable, build natively on that platform instead. The AMD64 image was tested natively. The ARM64 application, SQLite and Baïkal checks ran under QEMU, not on physical ARM hardware.
+
+### CalDAV compatibility
+
+| Server | URL example | Verified configuration |
+| --- | --- | --- |
+| Radicale | `https://dav.example.org/` | Login, discovery, event and task writes, external edits, ETag conflicts and sync. The development stack includes a test instance. |
+| Baïkal 0.10.1 | `https://dav.example.org/dav.php/` | HTTP Basic authentication, SQLite, default calendar. Tested discovery, a task and its linked event, rescheduling, an external edit, incremental sync and deletion. |
+
+Calvora sends HTTP Basic credentials. For Baïkal, select **Basic** under DAV authentication and use HTTPS. Digest-only authentication is not supported. Include any installation subdirectory before `dav.php/`.
+
+### Backups and upgrades
+
+The named `calvora_data` volume holds `/data/calvora.db`, including sessions, cached calendars and unresolved edits. Back up the entire volume while Calvora is stopped and protect `.env` separately. Also back up the upstream CalDAV server. Do **not** run `docker compose down -v` to update: it deletes the volume.
+
+```sh
+# After taking a backup, from the same checkout and with the same .env:
+git pull --ff-only
+docker compose up -d --build --wait
+docker compose logs --tail=50 calvora
+```
+
 ## Run locally with Docker
 
 **Development preview only.** Use a recent Docker Compose plugin with `up --wait` support. You do not need Node.js or pnpm installed on the host. The first start downloads dependencies and may take a few minutes.
@@ -40,7 +96,7 @@ Named volumes keep the SQLite cache and Radicale data across restarts. Adding `-
 
 ## Tests
 
-With the default stack running, execute these from the repository root. Integration tests and browser tests write temporary resources on the local test server. Run them sequentially against disposable data.
+With the development stack running, execute these from the repository root. Integration tests and browser tests write temporary resources on the local test server. Run them sequentially against disposable data.
 
 ```sh
 docker compose -f docker-compose.dev.yml exec server pnpm typecheck
@@ -63,10 +119,10 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 
 **Calvora** bridges that gap:
 
-- **Your server owns your data.** Calvora reads and writes events (`VEVENT`) and tasks (`VTODO`) via CalDAV. The development stack is verified against **Radicale**; Baikal is a compatibility target.
+- **Your server owns your data.** Calvora reads and writes events (`VEVENT`) and tasks (`VTODO`) via CalDAV. See [verified configurations](#caldav-compatibility) for Radicale and Baïkal.
 - **Fast local reads.** SQLite indexes dates and recurrence metadata alongside the raw `.ics` payload. The UI applies edits optimistically and rolls back failed writes.
 - **Lossless iCalendar preservation.** Edits modify the parsed calendar via `ical.js` instead of rebuilding from indexed columns, preserving unknown `X-*` properties, `VALARM`, `ATTENDEE`, `VTIMEZONE`, and `RECURRENCE-ID` overrides.
-- **Self-hosting.** The current development stack bundles a local Radicale test server. A single-container production build (`linux/amd64`, `linux/arm64`) is planned for Phase 4.
+- **Self-hosting.** The production image runs the UI and API in one container with a persistent SQLite volume. The development stack adds a disposable Radicale server.
 
 ---
 
@@ -85,8 +141,9 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 ### 3. Modern Calendar & Time-Blocking UI
 - **Week (default), Day, and Month views** with a selectable IANA time zone.
 - **Optimistic mutations:** Create, edit, and delete events (including `RRULE`, `EXDATE`, and `RECURRENCE-ID` exceptions) with immediate UI feedback and rollback on error.
-- **`VTODO` sidebar & time-blocking:** Manage tasks in a dedicated sidebar and schedule them via the **Time-block** button. Drag-and-drop scheduling is planned for Phase 4.
-- **Keyboard-first workflow:** `N` (new event), `T` (jump to today), `D` / `W` / `M` (switch Day / Week / Month views).
+- **Move and resize:** In Day or Week, drag a synced timed event to another slot, or drag its bottom edge to change its end time. The preview snaps to 15 minutes. Press `Esc` to cancel. Use the event editor for all-day events or edits to a whole series.
+- **`VTODO` time-blocking:** Drop an open task onto the time grid to create a linked event for its estimated duration. The task stays open. You can also use the **Time-block** button. At least one writable event calendar must be visible.
+- **Keyboard shortcuts:** `N` (new event), `T` (today), `D` / `W` / `M` (Day / Week / Month), `J` / `K` (next / previous period).
 
 ---
 
@@ -102,6 +159,7 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 | **Frontend** | React, Vite, TypeScript (strict), Tailwind CSS, TanStack Query |
 | **Testing** | Vitest (backend & frontend unit tests + live Radicale integration suite) + Playwright (Chromium E2E) |
 | **Development** | Docker Compose (`docker-compose.dev.yml`) with Node.js 22 and Radicale |
+| **Deployment** | Multi-stage Docker build, non-root Node.js 22 runtime and SQLite volume |
 
 ---
 
@@ -154,6 +212,8 @@ calvora/
 │   └── radicale/                # Pre-configured Radicale server for local dev & tests
 ├── docs/
 │   └── ARCHITECTURE_PHASE_1.md  # Phase 1 architecture, DB schema, and API contract
+├── Dockerfile                   # Build React and the Hono API, package runtime dependencies
+├── docker-compose.yml           # Single-container deployment
 ├── docker-compose.dev.yml       # Local development stack (Calvora + Radicale)
 └── pnpm-workspace.yaml
 ```
@@ -166,11 +226,13 @@ calvora/
 - [x] **Phase 2 — Backend Foundation & Sync Engine:** Workspace setup, `docker-compose.dev.yml` with Radicale, typed CalDAV client, SQLite cache & sync service, Hono API, and Vitest unit tests.
 - [x] **Phase 3 — Frontend Core:** CalDAV login & auto-discovery screen, Week/Day/Month views with IANA timezones, keyboard shortcuts, optimistic updates, conflict resolution UI, and `VTODO` sidebar.
 - [x] **Phase 3.5 — Docker & Testing Stabilization:** One-command Docker dev startup, service health checks, auto-provisioned Radicale test calendar, localhost-only dev ports, frontend unit tests, live Radicale integration tests, and Playwright Chromium E2E tests.
-- [ ] **Phase 4 — Drag-and-Drop & Production Docker:** Event drag/resize + `VTODO` time-blocking, multi-stage `Dockerfile` (`amd64`/`arm64`), and production `docker-compose.yml`.
+- [x] **Phase 4 — Drag-and-Drop & Production Docker:** Move and resize events, drag tasks onto the calendar, and serve the frontend and API from one container.
 
 ---
 
 ## Security & Privacy
+
+- **Production Compose:** The process runs as `node` with a read-only root filesystem, all Linux capabilities dropped, and a writable `/data` volume. The session cookie defaults to `Secure`.
 
 - **Zero telemetry & zero external CDNs:** No analytics, crash reporters, or external runtime CDN requests. Initial development setup requires network access to pull container images, npm packages, and optional Playwright browser binaries.
 - **Credential isolation:** CalDAV passwords are encrypted at rest with AES-256-GCM; raw credentials are never returned to the browser. The local SQLite cache itself stores readable calendar projections and `.ics` payloads, so protect the data volume and backups accordingly.

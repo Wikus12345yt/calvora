@@ -68,3 +68,66 @@ test('creates, reloads, edits and deletes an event and manages a task', async ({
   await page.getByTitle('Disconnect (testuser)').click();
   await expect(page.getByLabel('Username')).toBeVisible();
 });
+
+test('schedules a task, cancels a drag, moves across days and resizes the saved event', async ({ page }) => {
+  const task = `Focus ${crypto.randomUUID().slice(0, 8)}`;
+  await login(page);
+  await page.getByPlaceholder('Add a task...').fill(task);
+  await write(page, 'POST', 'todos', () => page.getByRole('button', { name: 'Add task' }).click());
+  const row = page.getByRole('group', { name: task });
+  await expect(row).toHaveAttribute('draggable', 'true');
+  const columns = page.locator('[data-grid-date]');
+  const first = columns.nth(1);
+  const second = columns.nth(2);
+  const event = page.locator('main [data-event-id]').filter({ hasText: task });
+  const grid = await first.boundingBox();
+  if (!grid) throw new Error('Missing time grid');
+  const hour = grid.height / 24;
+  const linked = page.waitForResponse(r => r.url().endsWith('/time-block'));
+  await row.dragTo(first, { targetPosition: { x: 25, y: hour * 10.25 } });
+  const response = await linked;
+  expect(response.status()).toBe(201);
+  const { occurrence, todo } = await response.json();
+  expect(occurrence.linkedTodoUid).toBe(todo.uid);
+  expect(occurrence.endUtcMs - occurrence.startUtcMs).toBe(30 * 60_000);
+  await expect(event).toHaveAttribute('data-sync-status', 'synced');
+  await expect(event).toHaveAttribute('title', /10:15 - 10:45/);
+
+  const drag = async (resize: boolean, dx: number, dy: number) => {
+    const source = resize ? event.locator('[data-resize]') : event;
+    const rect = await source.boundingBox();
+    if (!rect) throw new Error('Missing drag handle');
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+  };
+  await drag(false, 0, hour);
+  await expect(page.getByRole('status')).toContainText('11:15');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(event).toHaveAttribute('title', /10:15 - 10:45/);
+
+  await drag(false, grid.width, hour);
+  await expect(second.getByRole('status')).toContainText('11:15');
+  await write(page, 'PATCH', 'events/', () => page.mouse.up());
+  await expect(second.getByText(task, { exact: true })).toBeVisible();
+  await expect(event).toHaveAttribute('data-sync-status', 'synced');
+  await expect(event).toHaveAttribute('title', /11:15 - 11:45/);
+  await drag(true, 0, hour / 2);
+  await expect(second.getByRole('status')).toContainText('12:15');
+  await write(page, 'PATCH', 'events/', () => page.mouse.up());
+  await expect(event).toHaveAttribute('data-sync-status', 'synced');
+  await page.reload();
+  await expect(second.getByText(task, { exact: true })).toBeVisible();
+  await expect(event).toHaveAttribute('title', /11:15 - 12:15/);
+  await event.click();
+  await write(page, 'DELETE', 'events/', () => page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click());
+  await write(page, 'DELETE', 'todos/', () => row.getByLabel('Delete task').click());
+  await expect(event).toHaveCount(0);
+  await page.getByTitle('Disconnect (testuser)').click();
+  await expect(page.getByLabel('Username')).toBeVisible();
+});

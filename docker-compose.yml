@@ -1,0 +1,20 @@
+services:
+  calvora:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${CALVORA_PORT:-3001}:3001"
+    environment:
+      APP_SECRET: "${APP_SECRET:?Set APP_SECRET to a persistent random secret (openssl rand -hex 32)}"
+      COOKIE_SECURE: "${COOKIE_SECURE:-true}"
+      SESSION_TTL_DAYS: "${SESSION_TTL_DAYS:-30}"
+    volumes:
+      - calvora_data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  calvora_data:

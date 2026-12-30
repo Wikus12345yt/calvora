@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { serveStatic } from '@hono/node-server/serve-static';
 import { cors } from 'hono/cors';
 import { ZodError } from 'zod';
 import type { AppBindings, AppDeps } from './middleware/session.js';
@@ -120,6 +121,21 @@ export function createApp(deps: AppDeps): Hono<AppBindings> {
   app.route('/api/events', createEventRoutes(deps));
   app.route('/api/todos', createTodoRoutes(deps));
   app.route('/api/conflicts', createConflictRoutes(deps));
+
+  if (deps.env.NODE_ENV === 'production') {
+    app.get('/assets/*', serveStatic({ root: './public' }));
+    const index = serveStatic<AppBindings>({ path: './public/index.html' });
+    app.get('*', async (c, next) => {
+      const path = c.req.path;
+      // Unknown API routes and missing assets must never return HTML with status 200.
+      if (path !== '/' && path !== '/index.html' && (
+        /^\/(api|assets)(\/|$)/.test(path) || path.includes('.') ||
+        !c.req.header('Accept')?.includes('text/html')
+      )) return c.notFound();
+      c.header('Cache-Control', 'no-cache');
+      return index(c, next);
+    });
+  }
 
   return app;
 }

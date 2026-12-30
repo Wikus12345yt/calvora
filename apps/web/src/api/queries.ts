@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CalendarDto,
   ConnectRequest,
@@ -181,58 +181,62 @@ export function useEventsQuery(
   });
 }
 
+async function addOptimisticEvent(qc: QueryClient, payload: CreateEventRequest) {
+  await qc.cancelQueries({ queryKey: queryKeys.eventsAll });
+  const snapshots = qc.getQueriesData<EventsListPayload>({ queryKey: queryKeys.eventsAll, type: 'active' });
+  const tempId = `optimistic-${Date.now()}`;
+  const startUtcMs = Date.parse(payload.start);
+  const endUtcMs = Date.parse(payload.end);
+  const optimisticOccurrence: EventOccurrenceDto = {
+    id: tempId,
+    objectId: tempId,
+    calendarId: payload.calendarId,
+    uid: tempId,
+    etag: null,
+    syncStatus: 'pending_create',
+    summary: payload.summary,
+    description: payload.description ?? null,
+    location: payload.location ?? null,
+    status: payload.status ?? 'CONFIRMED',
+    isAllDay: payload.isAllDay ?? false,
+    timezone: payload.timezone ?? 'UTC',
+    start: payload.start,
+    end: payload.end,
+    startUtcMs,
+    endUtcMs,
+    isRecurring: Boolean(payload.rrule),
+    recurrenceId: null,
+    rrule: payload.rrule ?? null,
+    linkedTodoUid: payload.linkedTodoUid ?? null,
+  };
+
+  for (const [key, data] of snapshots) {
+    if (!data) continue;
+    qc.setQueryData<EventsListPayload>(key, {
+      ...data,
+      occurrences: [...data.occurrences, optimisticOccurrence].sort(
+        (a, b) => a.startUtcMs - b.startUtcMs,
+      ),
+    });
+  }
+
+  return tempId;
+}
+
+function removeOptimisticEvent(qc: QueryClient, tempId?: string) {
+  if (!tempId) return;
+  qc.setQueriesData<EventsListPayload>({ queryKey: queryKeys.eventsAll }, (data) => data && ({
+    ...data,
+    occurrences: data.occurrences.filter((occ) => occ.id !== tempId),
+  }));
+}
+
 export function useCreateEventMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (payload: CreateEventRequest) => eventsApi.create(payload),
-    onMutate: async (payload) => {
-      await qc.cancelQueries({ queryKey: queryKeys.eventsAll });
-      const snapshots = qc.getQueriesData<EventsListPayload>({ queryKey: queryKeys.eventsAll });
-      const tempId = `optimistic-${Date.now()}`;
-      const startUtcMs = Date.parse(payload.start);
-      const endUtcMs = Date.parse(payload.end);
-      const optimisticOccurrence: EventOccurrenceDto = {
-        id: tempId,
-        objectId: tempId,
-        calendarId: payload.calendarId,
-        uid: tempId,
-        etag: null,
-        syncStatus: 'pending_create',
-        summary: payload.summary,
-        description: payload.description ?? null,
-        location: payload.location ?? null,
-        status: payload.status ?? 'CONFIRMED',
-        isAllDay: payload.isAllDay ?? false,
-        timezone: payload.timezone ?? 'UTC',
-        start: payload.start,
-        end: payload.end,
-        startUtcMs,
-        endUtcMs,
-        isRecurring: Boolean(payload.rrule),
-        recurrenceId: null,
-        rrule: payload.rrule ?? null,
-        linkedTodoUid: payload.linkedTodoUid ?? null,
-      };
-
-      for (const [key, data] of snapshots) {
-        if (!data) continue;
-        qc.setQueryData<EventsListPayload>(key, {
-          ...data,
-          occurrences: [...data.occurrences, optimisticOccurrence].sort(
-            (a, b) => a.startUtcMs - b.startUtcMs,
-          ),
-        });
-      }
-
-      return { snapshots };
-    },
-    onError: (_err, _vars, ctx) => {
-      if (ctx?.snapshots) {
-        for (const [key, data] of ctx.snapshots) {
-          qc.setQueryData(key, data);
-        }
-      }
-    },
+    onMutate: (payload) => addOptimisticEvent(qc, payload),
+    onError: (_err, _vars, tempId) => removeOptimisticEvent(qc, tempId),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
       void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
@@ -489,11 +493,22 @@ export function useDeleteTodoMutation() {
 export function useTimeBlockTodoMutation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ uid, payload }: { uid: string; payload: TimeBlockTodoRequest }) =>
+    mutationFn: ({ uid, payload }: { uid: string; payload: TimeBlockTodoRequest; summary: string }) =>
       todosApi.timeBlock(uid, payload),
+    onMutate: ({ uid, payload, summary }) => addOptimisticEvent(qc, {
+      calendarId: payload.targetCalendarId,
+      summary,
+      start: payload.start,
+      end: payload.end,
+      timezone: payload.timezone,
+      isAllDay: false,
+      linkedTodoUid: uid,
+    }),
+    onError: (_err, _vars, tempId) => removeOptimisticEvent(qc, tempId),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
       void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
     },
   });
 }

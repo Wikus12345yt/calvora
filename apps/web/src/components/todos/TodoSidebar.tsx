@@ -10,12 +10,14 @@ import {
   Check,
   Clock,
   Edit3,
+  GripVertical,
   Loader2,
   Plus,
   Trash2,
   X,
 } from 'lucide-react';
 import { dateKeyToStartOfDayIso, formatDateKey, getZonedParts } from '../../lib/datetime';
+import { serializeDraggedTodo, setActiveDraggedTodo, TODO_DRAG_MIME } from '../../lib/dnd';
 
 interface TodoSidebarProps {
   todos: TodoDto[];
@@ -23,6 +25,7 @@ interface TodoSidebarProps {
   timezone: string;
   isLoading: boolean;
   isCreating: boolean;
+  hasTimeGrid: boolean;
   onCreateTodo: (payload: CreateTodoRequest) => void;
   onUpdateTodo: (uid: string, payload: UpdateTodoRequest) => void;
   onDeleteTodo: (params: { uid: string; calendarId: string; etag: string | null }) => void;
@@ -43,6 +46,7 @@ export function TodoSidebar({
   timezone,
   isLoading,
   isCreating,
+  hasTimeGrid,
   onCreateTodo,
   onUpdateTodo,
   onDeleteTodo,
@@ -241,6 +245,9 @@ export function TodoSidebar({
             const dueLabel = formatDueDate(todo.dueAtUtc, timezone);
             const isEditing = editingUid === todo.uid;
             const isPending = todo.syncStatus.startsWith('pending_');
+            const canSchedule = Boolean(cal) && !isReadOnly && !isDone &&
+              todo.status !== 'CANCELLED' && todo.syncStatus === 'synced';
+            const draggable = hasTimeGrid && canSchedule;
 
             if (isEditing) {
               return (
@@ -305,12 +312,28 @@ export function TodoSidebar({
                 key={todo.id}
                 role='group'
                 aria-label={todo.summary}
+                draggable={draggable}
+                onDragStart={(e) => {
+                  if (!draggable) return e.preventDefault();
+                  const { uid, calendarId, summary, estimatedMinutes } = todo;
+                  const payload = { uid, calendarId, summary, estimatedMinutes };
+                  setActiveDraggedTodo(payload);
+                  e.dataTransfer.effectAllowed = 'copy';
+                  e.dataTransfer.setData(TODO_DRAG_MIME, serializeDraggedTodo(payload));
+                }}
+                onDragEnd={() => setActiveDraggedTodo(null)}
                 className={
                   'group rounded-xl bg-white border border-slate-200 p-2.5 shadow-sm hover:border-slate-300 transition-colors' +
+                  (draggable ? ' cursor-grab active:cursor-grabbing' : '') +
                   (isPending ? ' opacity-70' : '')
                 }
               >
                 <div className='flex items-start gap-2'>
+                  {draggable && (
+                    <span title='Drag onto the calendar to schedule this task'>
+                      <GripVertical aria-hidden='true' className='w-3.5 h-4 text-slate-400' />
+                    </span>
+                  )}
                   <button
                     type='button'
                     disabled={isReadOnly}
@@ -372,6 +395,7 @@ export function TodoSidebar({
                     {!isDone && (
                       <button
                         type='button'
+                        disabled={!canSchedule}
                         onClick={() => onQuickTimeBlock(todo)}
                         title='Schedule on calendar (time-block)'
                         className='inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-brand-700 bg-brand-50 hover:bg-brand-100'
