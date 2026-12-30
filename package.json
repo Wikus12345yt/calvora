@@ -7,12 +7,13 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @calvora/server --filter @calvora/web dev",
+    "dev": "pnpm --filter @calvora/shared build && pnpm --parallel --filter @calvora/server --filter @calvora/web dev",
     "dev:server": "pnpm --filter @calvora/server dev",
     "dev:web": "pnpm --filter @calvora/web dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "test:integration": "pnpm --filter @calvora/server test:integration"
+    "test:integration": "pnpm --filter @calvora/server test:integration",
+    "test:e2e": "pnpm --filter @calvora/web exec playwright test e2e/"
   }
 }

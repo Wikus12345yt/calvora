@@ -134,6 +134,7 @@ export function TopBar({
                 key={item.id}
                 type='button'
                 onClick={() => onChangeView(item.id)}
+                aria-pressed={active}
                 title={item.label + ' view (' + item.shortcut + ')'}
                 className={btnClass}
               >

@@ -5,7 +5,9 @@ import { ApiClientError } from '../../api/client';
 import { detectBrowserTimezone, getTimezoneOptions } from '../../lib/datetime';
 
 export function ConnectScreen() {
-  const [serverUrl, setServerUrl] = useState('http://localhost:5232');
+  const [serverUrl, setServerUrl] = useState<string>(
+    import.meta.env.VITE_DEFAULT_CALDAV_URL ?? (import.meta.env.DEV ? 'http://localhost:5232/' : ''),
+  );
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [timezone, setTimezone] = useState(() => detectBrowserTimezone());
@@ -76,7 +78,7 @@ export function ConnectScreen() {
                   required
                   value={serverUrl}
                   onChange={(e) => setServerUrl(e.target.value)}
-                  placeholder='https://dav.example.com or http://localhost:5232'
+                  placeholder='https://dav.example.com/'
                   className='w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500'
                 />
               </div>

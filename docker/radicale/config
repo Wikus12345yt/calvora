@@ -13,6 +13,8 @@ type = owner_only
 
 [storage]
 filesystem_folder = /data/collections
+# Radicale provisions this only when it creates a user's principal.
+predefined_collections = {"calendar": {"tag": "VCALENDAR", "D:displayname": "Calvora Dev", "C:supported-calendar-component-set": "VEVENT,VTODO"}}
 
 [logging]
 level = info

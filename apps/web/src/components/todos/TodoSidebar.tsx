@@ -303,6 +303,8 @@ export function TodoSidebar({
             return (
               <div
                 key={todo.id}
+                role='group'
+                aria-label={todo.summary}
                 className={
                   'group rounded-xl bg-white border border-slate-200 p-2.5 shadow-sm hover:border-slate-300 transition-colors' +
                   (isPending ? ' opacity-70' : '')

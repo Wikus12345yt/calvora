@@ -1,25 +1,30 @@
-# Local development stack: Radicale (CalDAV) + Calvora API server.
-# Usage: docker compose -f docker-compose.dev.yml up
+# Local development only. Start with: docker compose -f docker-compose.dev.yml up --wait
 services:
   radicale:
     image: tomsquest/docker-radicale:3.3.1.0
-    container_name: calvora-radicale
     ports:
-      - "5232:5232"
+      - "127.0.0.1:5232:5232"
     volumes:
       - ./docker/radicale/config:/config/config:ro
       - ./docker/radicale/users:/config/users:ro
       - radicale_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:5232/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
   server:
     image: node:22-bookworm-slim
-    container_name: calvora-server-dev
+    init: true
     working_dir: /workspace
     depends_on:
-      - radicale
+      radicale:
+        condition: service_healthy
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:5173:5173"
     environment:
       PORT: "3001"
       NODE_ENV: development
@@ -27,20 +32,49 @@ services:
       DB_PATH: "/data/calvora.db"
       COOKIE_SECURE: "false"
       CORS_ORIGIN: "http://localhost:5173"
-      # Integration tests target the Radicale container
+      VITE_API_PROXY_TARGET: "http://127.0.0.1:3001"
+      VITE_DEFAULT_CALDAV_URL: "${VITE_DEFAULT_CALDAV_URL:-http://radicale:5232/}"
       CALDAV_TEST_URL: "http://radicale:5232/"
       CALDAV_TEST_USER: "testuser"
       CALDAV_TEST_PASSWORD: "testpass"
     volumes:
       - .:/workspace
       - node_modules_root:/workspace/node_modules
+      - node_modules_server:/workspace/apps/server/node_modules
+      - node_modules_web:/workspace/apps/web/node_modules
+      - node_modules_shared:/workspace/packages/shared/node_modules
       - calvora_dev_db:/data
-    command: >
-      sh -c "apt-get update && apt-get install -y --no-install-recommends python3 make g++ >/dev/null &&
-             corepack enable && pnpm install &&
-             pnpm --filter @calvora/server dev"
+    command:
+      - sh
+      - -ec
+      - |
+        if ! command -v g++ >/dev/null; then
+          apt-get update
+          apt-get install -y --no-install-recommends python3 make g++
+        fi
+        corepack enable
+        pnpm install --frozen-lockfile
+        exec pnpm dev
+    healthcheck:
+      # Both the Vite page and the API behind its proxy must be ready.
+      test:
+        - CMD
+        - node
+        - -e
+        - |
+          const base = 'http://127.0.0.1:5173';
+          Promise.all([fetch(base), fetch(base + '/api/health')]).then(async ([web, api]) => {
+            if (!web.ok || !api.ok || !(await api.json()).ok) process.exit(1);
+          });
+      start_period: 4m
+      interval: 5s
+      timeout: 4s
+      retries: 3
 
 volumes:
   radicale_data:
   calvora_dev_db:
   node_modules_root:
+  node_modules_server:
+  node_modules_web:
+  node_modules_shared:

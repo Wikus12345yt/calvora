@@ -27,6 +27,8 @@ logs/
 *.log
 coverage/
 .vitest/
+test-results/
+playwright-report/
 
 # OS / Editor
 .DS_Store

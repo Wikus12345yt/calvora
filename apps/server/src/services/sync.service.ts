@@ -274,7 +274,8 @@ async function syncSingleCalendar(
   const toFetch: string[] = [];
   for (const remote of remoteMetas) {
     const existing = localByHref.get(remote.href);
-    if (existing?.syncStatus === 'conflict' && !forceFull) continue;
+    // A full refresh bypasses ETags, not the user's pending conflict decision.
+    if (existing?.syncStatus === 'conflict') continue;
     if (forceFull || !existing || existing.etag !== remote.etag) {
       toFetch.push(remote.href);
     }
