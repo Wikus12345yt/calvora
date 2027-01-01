@@ -715,6 +715,47 @@ test.describe('calendar editors', () => {
   test.describe('phone drawer', () => {
     test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });
 
+    test('lists upcoming events in Agenda and keeps the main actions at the bottom', async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-10-14T10:00:00+02:00'));
+      const { calendars } = await (await page.request.get('/api/calendars')).json() as {
+        calendars: Array<{ id: string; displayName: string }>;
+      };
+      const calendar = calendars.find(c => c.displayName === 'Calvora Dev')!;
+      const summary = `Agenda ${crypto.randomUUID().slice(0, 8)}`;
+      const created = await page.request.post('/api/events', {
+        data: {
+          calendarId: calendar.id, summary, timezone: 'Europe/Warsaw',
+          start: '2026-10-20T08:00:00.000Z', end: '2026-10-20T09:30:00.000Z',
+        },
+      });
+      expect(created.status()).toBe(201);
+      const { event } = await created.json();
+      try {
+        await page.goto('/');
+        await page.getByRole('button', { name: 'Agenda', exact: true }).tap();
+        const day = page.getByRole('main').locator('section').filter({ hasText: 'Tuesday, October 20' });
+        const row = day.getByRole('button').filter({ hasText: summary });
+        await expect(row).toContainText('10:00');
+        await expect(row).toContainText('11:30');
+        for (const name of ['Open calendars', 'Search events and tasks', 'Show tasks sidebar', 'New event']) {
+          const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+          expect(box.y, name).toBeGreaterThan(660);
+          expect(box.y + box.height, name).toBeLessThanOrEqual(740);
+          expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
+        }
+        const overflow = await page.locator('header, main, body').evaluateAll(elements =>
+          elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.tagName));
+        expect(overflow).toEqual([]);
+        await row.tap();
+        await expect(page.getByRole('dialog').getByPlaceholder('Add title')).toHaveValue(summary);
+      } finally {
+        const removed = await page.request.delete(`/api/events/${encodeURIComponent(event.uid)}`, {
+          params: { calendarId: calendar.id, etag: event.etag },
+        });
+        expect(removed.status()).toBe(200);
+      }
+    });
+
     test('rejects oversized and invalid UTF-8 files locally and returns to the calendar drawer', async ({ page }) => {
       let requests = 0;
       page.on('request', request => {

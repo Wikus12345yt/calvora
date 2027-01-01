@@ -1,22 +1,22 @@
 import { t } from '../../lib/i18n';
-import type { AccountDto, CalendarView } from '@calvora/shared';
+import type { AccountDto } from '@calvora/shared';
 import {
   AlertTriangle, ChevronLeft, ChevronRight, LogOut, PanelLeft, PanelRight, Plus, RefreshCw, Search,
 } from 'lucide-react';
-import { formatHeaderRangeLabel, formatRelativeSyncTime, getTimezoneOptions } from '../../lib/datetime';
+import { formatHeaderRangeLabel, formatRelativeSyncTime, getTimezoneOptions, type AppView } from '../../lib/datetime';
 import { useDisplayPreferences } from '../../lib/preferences';
 import { ThemeToggle } from './ThemeToggle';
 
 interface TopBarProps {
   account: AccountDto;
-  view: CalendarView;
+  view: AppView;
   anchorDateKey: string;
   timezone: string;
   isSyncing: boolean;
   conflictsCount: number;
   todoPanelOpen: boolean;
   onNavigate: (direction: 'prev' | 'next' | 'today') => void;
-  onChangeView: (view: CalendarView) => void;
+  onChangeView: (view: AppView) => void;
   onChangeTimezone: (tz: string) => void;
   onSearch: () => void;
   onSync: () => void;
@@ -28,6 +28,7 @@ interface TopBarProps {
 }
 
 const VIEWS = [
+  { id: 'agenda', label: 'Agenda', shortcut: 'A' },
   { id: 'day', label: 'Day', shortcut: 'D' },
   { id: 'week', label: 'Week', shortcut: 'W' },
   { id: 'month', label: 'Month', shortcut: 'M' },
@@ -48,7 +49,7 @@ export function TopBar({
   return (
     <header className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-y-2 border-b border-slate-200 bg-white px-2 py-2 sm:px-4 xl:flex xl:gap-4 xl:py-3 shrink-0'>
       <div className='flex items-center gap-1 sm:gap-2 xl:pr-4 xl:border-r xl:border-slate-200'>
-        <button type='button' aria-label={t('Open calendars')} onClick={onOpenCalendars} className={iconButton + ' xl:hidden'}>
+        <button type='button' aria-label={t('Open calendars')} onClick={onOpenCalendars} className={iconButton + ' max-sm:hidden xl:hidden'}>
           <PanelLeft className='h-[18px] w-[18px]' />
         </button>
         <img src='/assets/calvora.svg' alt='Calvora' width='32' height='32' className='hidden min-[360px]:block h-7 w-7 sm:h-8 sm:w-8' />
@@ -64,7 +65,7 @@ export function TopBar({
           </button>
         )}
         <button type='button' aria-label={t('Search events and tasks')} title={t('Search (/ or Ctrl/⌘ K)')}
-          aria-haspopup='dialog' aria-keyshortcuts='/ Control+k Meta+k' onClick={onSearch} className={iconButton}>
+          aria-haspopup='dialog' aria-keyshortcuts='/ Control+k Meta+k' onClick={onSearch} className={iconButton + ' max-sm:hidden'}>
           <Search className='h-[18px] w-[18px]' />
         </button>
         <button type='button' aria-label={t('Sync calendars')} onClick={onSync} disabled={isSyncing}
@@ -74,13 +75,13 @@ export function TopBar({
           <span className='hidden sm:inline'>{syncLabel}</span>
         </button>
         <button type='button' aria-label={t('New event')} title={`${t('New event')} (N)`} onClick={onNewEvent}
-          className='inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg bg-brand-600 text-xs font-semibold text-white shadow-sm hover:bg-brand-700 sm:px-3'>
+          className='inline-flex max-sm:hidden h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg bg-brand-600 text-xs font-semibold text-white shadow-sm hover:bg-brand-700 sm:px-3'>
           <Plus className='h-[18px] w-[18px]' />
           <span className='hidden sm:inline'>{t('New event')}</span>
         </button>
         <button type='button' onClick={onToggleTodoPanel} aria-label={taskLabel} title={taskLabel}
           aria-expanded={todoPanelOpen}
-          className={todoPanelOpen ? 'inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-700' : iconButton}>
+          className={(todoPanelOpen ? 'inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-700' : iconButton) + ' max-sm:hidden'}>
           <PanelRight className='h-[18px] w-[18px]' />
         </button>
         <ThemeToggle />

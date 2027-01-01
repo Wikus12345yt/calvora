@@ -11,6 +11,9 @@ export interface ZonedDateParts {
 }
 
 export type WeekStart = 0 | 5 | 6; // Monday, Saturday or Sunday, numbered like ZonedDateParts.weekday
+/** Agenda exists only in the browser; the server stores the other three as the default view. */
+export type AppView = 'day' | 'week' | 'month' | 'agenda';
+export const AGENDA_DAYS = 14;
 export type TimeFormat = '24h' | '12h';
 
 export const COMMON_TIMEZONES: readonly string[] = [
@@ -246,7 +249,7 @@ export function occursOnDay(
 }
 
 export function getViewRange(
-  view: 'day' | 'week' | 'month',
+  view: AppView,
   anchorDateKey: string,
   timeZone: string,
   weekStart: WeekStart = 0,
@@ -254,6 +257,8 @@ export function getViewRange(
   const visibleDays =
     view === 'day'
       ? [anchorDateKey]
+      : view === 'agenda'
+        ? Array.from({ length: AGENDA_DAYS }, (_, i) => addDaysToDateKey(anchorDateKey, i))
       : view === 'week'
         ? getWeekDateKeys(anchorDateKey, weekStart)
         : getMonthGridDateKeys(anchorDateKey, weekStart);
@@ -303,7 +308,7 @@ export function dateKeyToStartOfDayIso(dateKey: string, timeZone: string): strin
 }
 
 export function formatHeaderRangeLabel(
-  view: 'day' | 'week' | 'month',
+  view: AppView,
   anchorDateKey: string,
   timeZone: string,
   weekStart: WeekStart = 0,
@@ -328,9 +333,9 @@ export function formatHeaderRangeLabel(
       year: 'numeric',
     }).format(new Date(mid));
   }
-  const days = getWeekDateKeys(anchorDateKey, weekStart);
+  const days = getViewRange(view, anchorDateKey, safeTz, weekStart).visibleDays;
   const f = parseDateKey(days[0]!);
-  const l = parseDateKey(days[6]!);
+  const l = parseDateKey(days[days.length - 1]!);
   const firstMid = zonedDateTimeToUtcMs(f.year, f.month, f.day, 12, 0, safeTz);
   const lastMid = zonedDateTimeToUtcMs(l.year, l.month, l.day, 12, 0, safeTz);
   if (getLanguage() === 'pl') {

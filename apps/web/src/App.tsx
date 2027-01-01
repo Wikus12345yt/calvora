@@ -1,7 +1,6 @@
 import { t, useLanguage } from './lib/i18n';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
-  CalendarView,
   CreateEventRequest,
   CreateTodoRequest,
   EventOccurrenceDto,
@@ -31,10 +30,12 @@ import {
   useUpdateTodoMutation,
 } from './api/queries';
 import { ConnectScreen } from './components/auth/ConnectScreen';
+import { AgendaView } from './components/calendar/AgendaView';
 import { MonthGridView } from './components/calendar/MonthGridView';
 import { TimeGridView } from './components/calendar/TimeGridView';
 import { ConflictModal } from './components/conflicts/ConflictModal';
 import { EventModal, type EventModalDraft } from './components/event-modal/EventModal';
+import { BottomNav } from './components/layout/BottomNav';
 import { CalendarSidebar } from './components/layout/CalendarSidebar';
 import { CalendarNameDialog, type CalendarNameTarget } from './components/layout/CalendarNameDialog';
 import { IcsImportDialog } from './components/layout/IcsImportDialog';
@@ -48,6 +49,8 @@ import { useReminderNotifications } from './hooks/useReminderNotifications';
 import type { ComputedTimeRange, DraggedTodoPayload, EventTimes } from './lib/dnd';
 import { useDisplayPreferences } from './lib/preferences';
 import {
+  AGENDA_DAYS,
+  type AppView,
   addDaysToDateKey,
   addMonthsToDateKey,
   detectBrowserTimezone,
@@ -131,7 +134,7 @@ export function App() {
 
 function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload }) {
   const timezone = sessionData.session.userTimezone || detectBrowserTimezone();
-  const [view, setView] = useState<CalendarView>(sessionData.session.defaultView);
+  const [view, setView] = useState<AppView>(sessionData.session.defaultView);
   const [anchorDateKey, setAnchorDateKey] = useState(() => getTodayDateKey(timezone));
   const { weekStart } = useDisplayPreferences();
   const docked = useDockedPanels();
@@ -221,9 +224,9 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   }, [notice]);
 
   const handleChangeView = useCallback(
-    (nextView: CalendarView) => {
+    (nextView: AppView) => {
       setView(nextView);
-      updatePrefsMutation.mutate({ defaultView: nextView });
+      if (nextView !== 'agenda') updatePrefsMutation.mutate({ defaultView: nextView });
     },
     [updatePrefsMutation],
   );
@@ -249,6 +252,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
       const delta = direction === 'next' ? 1 : -1;
       setAnchorDateKey((current) => {
         if (view === 'day') return addDaysToDateKey(current, delta);
+        if (view === 'agenda') return addDaysToDateKey(current, delta * AGENDA_DAYS);
         if (view === 'week') return addDaysToDateKey(current, delta * 7);
         return addMonthsToDateKey(current, delta);
       });
@@ -611,7 +615,16 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         </SidePanel>
 
         <main className='flex-1 flex flex-col min-w-0 min-h-0 bg-white'>
-          {view === 'month' ? (
+          {view === 'agenda' ? (
+            <AgendaView
+              days={viewRange.visibleDays}
+              todayDateKey={todayDateKey}
+              timezone={timezone}
+              occurrences={occurrences}
+              calendarsById={calendarsById}
+              onSelectEvent={handleSelectEvent}
+            />
+          ) : view === 'month' ? (
             <MonthGridView
               onChangeEventTime={handleChangeEventTime}
               days={viewRange.visibleDays}
@@ -646,7 +659,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           <TodoSidebar
             focusObjectId={searchTarget?.componentType === 'VTODO' ? searchTarget.objectId : null}
             onFocusHandled={clearSearchTarget}
-            hasTimeGrid={docked && view !== 'month'}
+            hasTimeGrid={docked && view !== 'month' && view !== 'agenda'}
             todos={todos}
             calendars={calendars}
             timezone={timezone}
@@ -662,6 +675,13 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           />
         </SidePanel>
       </div>
+
+      <BottomNav
+        onOpenCalendars={() => setDrawer('calendars')}
+        onSearch={() => setSearchOpen(true)}
+        onNewEvent={() => openNewEventModal()}
+        onOpenTasks={() => setDrawer('tasks')}
+      />
 
       {importOpen && (
         <IcsImportDialog calendars={importTargets} sessionId={sessionData.session.id}

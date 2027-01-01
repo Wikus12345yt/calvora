@@ -83,7 +83,8 @@ export function MonthGridView({
         ))}
       </div>
 
-      <div className='flex-1 grid grid-cols-7 grid-rows-6 min-h-0'>
+      <div className='flex-1 grid grid-cols-7 min-h-0'
+        style={{ gridTemplateRows: `repeat(${cells.length / 7}, minmax(0, 1fr))` }}>
         {cells.map((cell) => {
           const visible = cell.events.slice(0, MAX_VISIBLE_PER_DAY);
           const overflow = cell.events.length - visible.length;

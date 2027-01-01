@@ -1,12 +1,12 @@
 import { useEffect } from 'react';
-import type { CalendarView } from '@calvora/shared';
+import type { AppView } from '../lib/datetime';
 
 export interface KeyboardShortcutsOptions {
   enabled: boolean;
   onSearch: () => void;
   onNewEvent: () => void;
   onToday: () => void;
-  onSwitchView: (view: CalendarView) => void;
+  onSwitchView: (view: AppView) => void;
   onPrevious?: () => void;
   onNext?: () => void;
 }
@@ -51,6 +51,10 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
         case 'w':
           event.preventDefault();
           onSwitchView('week');
+          break;
+        case 'a':
+          event.preventDefault();
+          onSwitchView('agenda');
           break;
         case 'm':
           event.preventDefault();
