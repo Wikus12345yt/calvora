@@ -29,7 +29,7 @@ function getStringProp(comp: ICAL.Component, name: string): string | null {
   return s.length > 0 ? s : null;
 }
 
-function getDurationMs(
+export function getDurationMs(
   vevent: ICAL.Component,
   startVal: ICAL.Time,
   startUtcMs: number,

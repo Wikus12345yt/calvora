@@ -217,3 +217,19 @@ describe('ICS parsing and lossless round-trip preservation', () => {
     expect(parsed.events[0]?.exdates).toEqual(['2026-06-03T09:00:00.000Z']);
   });
 });
+
+it.each(['DUE;VALUE=DATE:20270113', 'DUE;TZID=Europe/Warsaw:20270113T153000', ''])(
+  'keeps the original task deadline on a metadata-only patch (%s)', due => {
+    const source = due ? RICH_TODO_ICS.replace('END:VTODO', `${due}\r\nEND:VTODO`) : RICH_TODO_ICS;
+    const saved = mutateTodoIcs(source, { summary: 'Renamed', description: 'Updated' });
+    expect(saved.split(/\r?\n/).filter(line => /^DUE[:;]/.test(line))).toEqual(due ? [due] : []);
+  },
+);
+
+it('writes an all-day task deadline as DATE and a timed one as DATE-TIME', () => {
+  const dueLines = (ics: string) => ics.split(/\r?\n/).filter(line => /^DUE[:;]/.test(line));
+  const allDay = mutateTodoIcs(RICH_TODO_ICS, { due: '2027-01-14T00:00:00.000Z', dueIsAllDay: true });
+  expect(dueLines(allDay)).toEqual(['DUE;VALUE=DATE:20270114']);
+  const timed = mutateTodoIcs(allDay, { due: '2027-01-14T14:30:00.000Z', dueIsAllDay: false });
+  expect(dueLines(timed)).toEqual(['DUE:20270114T143000Z']);
+});

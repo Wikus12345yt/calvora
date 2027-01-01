@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Drag events to another day in Month view. The local start time and duration stay the same across clock changes, and moving a repeating event changes only that occurrence.
 - Install Calvora as an app from supported browsers, with its own icon and window. Installation needs HTTPS (or localhost). There is no offline mode: Calvora does not store calendar responses for offline use.
 - Use Calvora in English or Polish. The first visit follows the browser language, and the choice is saved in this browser. Detailed error messages from the server remain in English.
+- Set a due date and an optional due time for a task. Without a time, the deadline is saved as an all-day date.
+- Ask before discarding unsaved event changes, deleting an entire series or changing the start of an entire series.
 
 ### Fixed
 - Preserve literal percent escapes in event and task UIDs when editing, deleting or scheduling them.
@@ -27,6 +29,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Edit only the selected task when tasks in different calendars share a UID.
 - Save and show all-day events on the chosen dates in every timezone. Previously they could be saved a day early east of UTC and appear on two days. Events already saved on the wrong date are not changed automatically.
 - Write a single `VALUE=DATE` parameter for all-day dates.
+- Keep the dates of a recurring series when only its title or other details change. Previously, editing the whole series from a later occurrence moved its start. Editing now defaults to the selected occurrence.
+- Keep deleted and edited occurrences matched to their series when the whole series moves. Previously, deleted occurrences could return and rescheduled ones could appear twice.
+- Keep the duration of an edited occurrence when the series uses `DURATION` instead of `DTEND`.
+- Keep the due time of a task when editing its other fields, and show all-day deadlines on the same date in every timezone.
+- Keep the text of a new task when saving fails.
 
 ## [0.2.0] - 2027-01-01
 

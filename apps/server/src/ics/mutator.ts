@@ -1,13 +1,16 @@
 import ICAL from 'ical.js';
 import type { EventStatus, RecurrenceEditScope, TodoStatus } from '@calvora/shared';
 import { setReminders } from './alarms.js';
+import { getDurationMs } from './recurrence.js';
 import {
   createUtcNowIcalTime,
   extractPropTimezone,
   formatRecurrenceKey,
+  getWallClockInTimezone,
   icalTimeToUtcMs,
   parseIsoToUtcMs,
   setIcalDateProperty,
+  zonedWallClockToUtcMs,
 } from './timezones.js';
 
 const PRODID = '-//Calvora//CalDAV Client//EN';
@@ -51,6 +54,7 @@ export interface CreateTodoIcsInput {
   status?: TodoStatus;
   priority?: number;
   due?: string | null;
+  dueIsAllDay?: boolean;
   estimatedMinutes?: number;
   categories?: string[];
   nowMs?: number;
@@ -63,6 +67,7 @@ export interface MutateTodoIcsPatch {
   priority?: number;
   percentComplete?: number;
   due?: string | null;
+  dueIsAllDay?: boolean;
   estimatedMinutes?: number;
   categories?: string[];
   nowMs?: number;
@@ -221,6 +226,92 @@ function applyEventFields(
   }
 }
 
+interface SeriesTiming {
+  startUtcMs: number;
+  durationMs: number;
+  isAllDay: boolean;
+  timezone: string;
+}
+
+function readSeriesTiming(master: ICAL.Component): SeriesTiming | null {
+  const prop = master.getFirstProperty('dtstart');
+  const start = prop?.getFirstValue();
+  if (!(start instanceof ICAL.Time)) return null;
+  const timezone = start.isDate ? 'UTC' : extractPropTimezone(prop ?? null) ?? 'UTC';
+  const startUtcMs = icalTimeToUtcMs(start, timezone, timezone);
+  return { startUtcMs, durationMs: getDurationMs(master, start, startUtcMs, timezone), isAllDay: start.isDate, timezone };
+}
+
+/** Local wall-clock time encoded as UTC, so shifts are unaffected by clock changes. */
+function toWallMs(utcMs: number, timezone: string): number {
+  const w = getWallClockInTimezone(utcMs, timezone);
+  return Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute, w.second);
+}
+
+/** EXDATE, RDATE and RECURRENCE-ID identify occurrences by start, so they must follow the series. */
+function shiftSeriesExceptions(
+  vcal: ICAL.Component,
+  master: ICAL.Component,
+  before: SeriesTiming,
+  after: SeriesTiming,
+): void {
+  const typeChanged = before.isAllDay !== after.isAllDay;
+  if (before.startUtcMs === after.startUtcMs && before.timezone === after.timezone && !typeChanged) return;
+
+  const delta = toWallMs(after.startUtcMs, after.timezone) - toWallMs(before.startUtcMs, before.timezone);
+  const shift = (utcMs: number): number => {
+    const d = new Date(toWallMs(utcMs, before.timezone) + delta);
+    return zonedWallClockToUtcMs({
+      year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(),
+      hour: d.getUTCHours(), minute: d.getUTCMinutes(), second: d.getUTCSeconds(),
+    }, after.timezone);
+  };
+  const options = { isAllDay: after.isAllDay, timezone: after.timezone };
+
+  for (const name of ['exdate', 'rdate']) {
+    for (const prop of master.getAllProperties(name)) {
+      const values = prop.getValues();
+      if (!values.every((v) => v instanceof ICAL.Time)) continue; // RDATE periods carry their own times.
+      const tz = extractPropTimezone(prop) ?? before.timezone;
+      master.removeProperty(prop);
+      for (const value of values as ICAL.Time[]) {
+        const holder = new ICAL.Component('vevent');
+        setIcalDateProperty(holder, name, shift(icalTimeToUtcMs(value, tz, before.timezone)), options);
+        master.addProperty(holder.getFirstProperty(name)!);
+      }
+    }
+  }
+
+  for (const override of vcal.getAllSubcomponents('vevent')) {
+    const recProp = override.getFirstProperty('recurrence-id');
+    const recVal = recProp?.getFirstValue();
+    if (!recProp || !(recVal instanceof ICAL.Time)) continue;
+    const recUtcMs = icalTimeToUtcMs(recVal, extractPropTimezone(recProp) ?? before.timezone, before.timezone);
+    const range = recProp.getParameter('range');
+    const nextUtcMs = shift(recUtcMs);
+
+    const startProp = override.getFirstProperty('dtstart');
+    const startVal = startProp?.getFirstValue();
+    if (startVal instanceof ICAL.Time) {
+      const tz = extractPropTimezone(startProp ?? null) ?? before.timezone;
+      const startUtcMs = icalTimeToUtcMs(startVal, tz, before.timezone);
+      // An occurrence moved on purpose keeps its own time; others move with the series.
+      if (startUtcMs === recUtcMs && startVal.isDate === recVal.isDate) {
+        const own = getDurationMs(override, startVal, startUtcMs, tz);
+        const durationMs = typeChanged || own === before.durationMs ? after.durationMs : own;
+        setIcalDateProperty(override, 'dtstart', nextUtcMs, options);
+        if (override.getFirstProperty('dtend') || typeChanged || durationMs !== own) {
+          override.removeAllProperties('duration');
+          setIcalDateProperty(override, 'dtend', nextUtcMs + durationMs, options);
+        }
+      }
+    }
+
+    setIcalDateProperty(override, 'recurrence-id', nextUtcMs, options);
+    if (typeof range === 'string') override.getFirstProperty('recurrence-id')!.setParameter('range', range);
+  }
+}
+
 export function mutateEventIcs(rawIcs: string, patch: MutateEventIcsPatch): string {
   const jcal = ICAL.parse(rawIcs);
   const vcal = new ICAL.Component(jcal);
@@ -251,27 +342,22 @@ export function mutateEventIcs(rawIcs: string, patch: MutateEventIcsPatch): stri
       });
 
       if (masterStartVal instanceof ICAL.Time) {
-        const masterStartUtc = icalTimeToUtcMs(masterStartVal, masterTz, masterTz);
-        const dtendProp = master.getFirstProperty('dtend');
-        const masterEndVal = dtendProp?.getFirstValue();
-        const durationMs =
-          masterEndVal instanceof ICAL.Time
-            ? Math.max(
-                0,
-                icalTimeToUtcMs(masterEndVal, extractPropTimezone(dtendProp) ?? masterTz, masterTz) -
-                  masterStartUtc,
-              )
-            : masterIsAllDay
-              ? 86_400_000
-              : 0;
         setIcalDateProperty(override, 'dtstart', recUtcMs, {
           isAllDay: masterIsAllDay,
           timezone: masterTz,
         });
-        setIcalDateProperty(override, 'dtend', recUtcMs + durationMs, {
-          isAllDay: masterIsAllDay,
-          timezone: masterTz,
-        });
+        // A cloned DURATION (or implicit duration) needs no DTEND. Only
+        // translate an explicit end; applyEventFields handles a new end.
+        const dtendProp = master.getFirstProperty('dtend');
+        const masterEndVal = dtendProp?.getFirstValue();
+        if (masterEndVal instanceof ICAL.Time) {
+          const start = icalTimeToUtcMs(masterStartVal, masterTz, masterTz);
+          const end = icalTimeToUtcMs(masterEndVal, extractPropTimezone(dtendProp) ?? masterTz, masterTz);
+          setIcalDateProperty(override, 'dtend', recUtcMs + Math.max(0, end - start), {
+            isAllDay: masterIsAllDay,
+            timezone: masterTz,
+          });
+        }
       }
       vcal.addSubcomponent(override);
     }
@@ -281,7 +367,10 @@ export function mutateEventIcs(rawIcs: string, patch: MutateEventIcsPatch): stri
     return vcal.toString();
   }
 
+  const before = readSeriesTiming(master);
   applyEventFields(master, patch, masterTz);
+  const after = readSeriesTiming(master);
+  if (before && after) shiftSeriesExceptions(vcal, master, before, after);
   bumpAuditMetadata(master, nowMs);
   return vcal.toString();
 }
@@ -361,7 +450,7 @@ export function createTodoIcs(input: CreateTodoIcsInput): string {
   setOptionalTextProp(vtodo, 'description', input.description);
   if (input.due) {
     const dueUtcMs = parseIsoToUtcMs(input.due, 'UTC');
-    setIcalDateProperty(vtodo, 'due', dueUtcMs, { isAllDay: false, timezone: 'UTC' });
+    setIcalDateProperty(vtodo, 'due', dueUtcMs, { isAllDay: input.dueIsAllDay ?? false, timezone: 'UTC' });
   }
   if (input.estimatedMinutes !== undefined) {
     vtodo.updatePropertyWithValue('x-calvora-estimated-minutes', String(input.estimatedMinutes));
@@ -416,7 +505,7 @@ export function mutateTodoIcs(rawIcs: string, patch: MutateTodoIcsPatch): string
     vtodo.removeAllProperties('due');
     if (patch.due !== null) {
       const dueUtcMs = parseIsoToUtcMs(patch.due, 'UTC');
-      setIcalDateProperty(vtodo, 'due', dueUtcMs, { isAllDay: false, timezone: 'UTC' });
+      setIcalDateProperty(vtodo, 'due', dueUtcMs, { isAllDay: patch.dueIsAllDay ?? false, timezone: 'UTC' });
     }
   }
   if (patch.estimatedMinutes !== undefined) {

@@ -223,6 +223,8 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 - **Week (default), Day, and Month views** with a selectable IANA time zone.
 - **Optimistic mutations:** Create, edit, and delete events (including `RRULE`, `EXDATE`, and `RECURRENCE-ID` exceptions) with immediate UI feedback and rollback on error.
 - **Move and resize:** In Day or Week, drag a synced timed event to another slot, or drag its bottom edge to change its end time. The preview snaps to 15 minutes. Press `Esc` to cancel. In Month view (development branch, not in `v0.2.0`), drag a timed or all-day event to another day; its local start time and duration stay the same. Dragging a repeating event changes only that occurrence. Use the event editor to change a whole series.
+- **Task deadlines (development branch, not in `v0.2.0`):** Edit a task to set its due date and, optionally, a due time. Leave the time empty for an all-day deadline, which stays on the same date in every timezone.
+- **Editing a series (development branch, not in `v0.2.0`):** Changes apply to the selected occurrence unless you choose **Entire series**. Moving the entire series also moves its edited and deleted occurrences. Occurrences you rescheduled separately keep their own time.
 - **`VTODO` time-blocking:** Drop an open task onto the time grid to create a linked event for its estimated duration. The task stays open. You can also use the **Time-block** button. At least one writable event calendar must be visible.
 - **Keyboard shortcuts:** `N` (new event), `T` (today), `D` / `W` / `M` (Day / Week / Month), `J` / `K` (next / previous period).
 

@@ -111,7 +111,7 @@ test('creates, reloads, edits and deletes an event and manages a task', async ({
 
 test.describe('calendar editors', () => {
   // Share one authenticated session, not a page or browser storage. These tests
-  // never change session preferences or sign out during another editor's test.
+  // restore changed preferences and never sign out during another editor's test.
   let session: BrowserContext;
   test.beforeAll(async ({ browser }) => {
     // A worker restarted for a phone-only test inherits the phone's context defaults.
@@ -135,6 +135,120 @@ test.describe('calendar editors', () => {
     }
   });
 
+  async function devCalendar(page: Page): Promise<string> {
+    const { calendars } = await (await page.request.get('/api/calendars')).json();
+    return calendars.find((c: { displayName: string }) => c.displayName === 'Calvora Dev').id;
+  }
+
+  test('preserves series dates when renaming from the third occurrence', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-01-13T10:00:00Z'));
+    const calendarId = await devCalendar(page);
+    const summary = `Daily ${crypto.randomUUID().slice(0, 8)}`;
+    const created = await page.request.post('/api/events', { data: {
+      calendarId, summary, timezone: 'Europe/Warsaw', rrule: 'FREQ=DAILY;COUNT=5',
+      start: '2027-01-11T09:00:00Z', end: '2027-01-11T10:00:00Z',
+    } });
+    expect(created.status()).toBe(201);
+    const { event } = await created.json();
+    try {
+      await page.goto('/');
+      await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+      await write(page, 'PATCH', 'auth/preferences', () => page.keyboard.press('d'));
+      await page.getByRole('main').getByText(summary, { exact: true }).click();
+      const modal = page.getByRole('dialog');
+      await expect(modal.getByRole('button', { name: 'Delete occurrence' })).toBeVisible();
+      await modal.getByRole('button', { name: 'Entire series', exact: true }).click();
+      const confirmation = page.waitForEvent('dialog').then(async dialog => {
+        await dialog.dismiss();
+        return dialog.message();
+      });
+      await modal.getByRole('button', { name: 'Delete', exact: true }).click();
+      expect(await confirmation).toContain('Delete the entire series');
+      await modal.getByPlaceholder('Add title').fill(`${summary} renamed`);
+      await write(page, 'PATCH', 'events/', () => modal.getByRole('button', { name: 'Save Changes' }).click());
+      const { occurrences } = await (await page.request.get('/api/events', { params: {
+        start: '2027-01-08T00:00:00Z', end: '2027-01-21T00:00:00Z', calendarIds: calendarId,
+      } })).json();
+      expect(occurrences.filter((o: { uid: string }) => o.uid === event.uid)).toMatchObject(
+        [11, 12, 13, 14, 15].map(day => ({ summary: `${summary} renamed`,
+          startUtcMs: Date.UTC(2027, 0, day, 9), endUtcMs: Date.UTC(2027, 0, day, 10) })),
+      );
+    } finally {
+      await page.request.delete(`/api/events/${encodeURIComponent(event.uid)}`, { params: { calendarId } });
+      await page.request.patch('/api/auth/preferences', { data: { defaultView: 'week' } });
+    }
+  });
+
+  test('preserves task due time when renaming', async ({ page }) => {
+    const calendarId = await devCalendar(page);
+    const summary = `Timed ${crypto.randomUUID().slice(0, 8)}`;
+    const due = '2027-01-13T14:30:00.000Z';
+    const created = await page.request.post('/api/todos', { data: { calendarId, summary, due } });
+    expect(created.status()).toBe(201);
+    const { todo } = await created.json();
+    try {
+      await page.goto('/');
+      await page.getByRole('group', { name: summary }).getByLabel('Edit task').click();
+      await page.locator(`input[value="${summary}"]`).fill(`${summary} renamed`);
+      await write(page, 'PATCH', 'todos/', () => page.getByRole('button', { name: 'Save', exact: true }).click());
+      const { todos } = await (await page.request.get('/api/todos')).json();
+      expect(todos).toContainEqual(expect.objectContaining({ uid: todo.uid, summary: `${summary} renamed`, due }));
+    } finally {
+      await page.request.delete(`/api/todos/${encodeURIComponent(todo.uid)}`, { params: { calendarId } });
+    }
+  });
+
+  test('sets, clears and keeps the time of a task deadline', async ({ page }) => {
+    const calendarId = await devCalendar(page);
+    const summary = `Deadline ${crypto.randomUUID().slice(0, 8)}`;
+    const created = await page.request.post('/api/todos', {
+      data: { calendarId, summary, due: '2027-01-13T00:00:00.000Z', dueIsAllDay: true },
+    });
+    expect(created.status()).toBe(201);
+    const { todo } = await created.json();
+    const saveDue = async (date: string, time: string) => {
+      await page.getByRole('group', { name: summary }).getByLabel('Edit task').click();
+      await page.getByLabel('Due date').fill(date);
+      await page.getByLabel('Due time').fill(time);
+      await write(page, 'PATCH', 'todos/', () => page.getByRole('button', { name: 'Save', exact: true }).click());
+      const { todos } = await (await page.request.get('/api/todos')).json();
+      return todos.find((item: { uid: string }) => item.uid === todo.uid);
+    };
+    try {
+      expect(todo).toMatchObject({ due: '2027-01-13T00:00:00.000Z', dueIsAllDay: true });
+      await page.goto('/');
+      expect(await saveDue('2027-01-14', '')).toMatchObject({ due: '2027-01-14T00:00:00.000Z', dueIsAllDay: true });
+      expect(await saveDue('2027-01-14', '15:30')).toMatchObject({ due: '2027-01-14T14:30:00.000Z', dueIsAllDay: false });
+      expect(await saveDue('2027-01-15', '')).toMatchObject({ due: '2027-01-15T00:00:00.000Z', dueIsAllDay: true });
+    } finally {
+      await page.request.delete(`/api/todos/${encodeURIComponent(todo.uid)}`, { params: { calendarId } });
+    }
+  });
+
+  test('preserves task draft after a failed create and allows retry', async ({ page }) => {
+    await page.goto('/');
+    const input = page.getByPlaceholder('Add a task...');
+    const add = page.getByRole('button', { name: 'Add task' });
+    const summary = `Retry ${crypto.randomUUID().slice(0, 8)}`;
+    await input.fill(summary);
+    await page.route('**/api/todos', route => route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, json: { error: { message: 'Unavailable' } } }) : route.continue());
+    await add.click();
+    await expect(page.getByText(/Could not create task/)).toBeVisible();
+    await expect(input).toHaveValue(summary);
+    await page.unroute('**/api/todos');
+    const saved = page.waitForResponse(r => r.url().endsWith('/api/todos') && r.request().method() === 'POST');
+    await add.click();
+    const { todo } = await (await saved).json();
+    try {
+      await expect(input).toHaveValue('');
+      await page.reload();
+      await expect(page.getByRole('group', { name: summary })).toHaveCount(1);
+    } finally {
+      await page.request.delete(`/api/todos/${encodeURIComponent(todo.uid)}`, { params: { calendarId: todo.calendarId } });
+    }
+  });
+
   async function refreshWhileEditing(page: Page) {
     const sync = page.waitForResponse(r => r.url().endsWith('/api/sync') && r.request().method() === 'POST');
     const calendars = page.waitForResponse(r => r.url().endsWith('/api/calendars') && r.request().method() === 'GET');
@@ -142,6 +256,35 @@ test.describe('calendar editors', () => {
     expect((await sync).status()).toBe(200);
     expect((await calendars).status()).toBe(200);
   }
+
+  test('guards unsaved event edits and allows reverting or discarding them', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+    const modal = page.getByRole('dialog');
+    const title = modal.getByPlaceholder('Add title');
+    const prompts: string[] = [];
+    page.on('dialog', async prompt => {
+      prompts.push(prompt.message());
+      if (prompts.length === 4) await prompt.accept();
+      else await prompt.dismiss();
+    });
+    await page.keyboard.press('n');
+    await title.fill('Draft');
+    await page.keyboard.press('Escape');
+    await expect(title).toHaveValue('Draft');
+    await modal.getByLabel('Close modal').click();
+    await modal.click({ position: { x: 2, y: 2 } });
+    await expect(title).toHaveValue('Draft');
+    await title.fill('');
+    await page.keyboard.press('Escape');
+    await expect(modal).toBeHidden();
+    expect(prompts).toHaveLength(3);
+    await page.keyboard.press('n');
+    await modal.getByLabel('Add reminder').selectOption({ index: 1 });
+    await modal.getByRole('button', { name: 'Cancel' }).click();
+    await expect(modal).toBeHidden();
+    expect(prompts).toEqual(Array(4).fill('Discard unsaved changes?'));
+  });
 
   test('keeps unsaved event fields when background sync refreshes the calendars', async ({ page }) => {
     await page.clock.install();
@@ -154,7 +297,9 @@ test.describe('calendar editors', () => {
     await refreshWhileEditing(page);
     await expect(page.getByRole('button', { name: 'Sync calendars' })).toBeEnabled();
     await expect(title).toHaveValue('Still editing');
+    page.once('dialog', prompt => prompt.accept());
     await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
   });
 
   test('adds, keeps and removes event reminders in the saved calendar file', async ({ page }) => {

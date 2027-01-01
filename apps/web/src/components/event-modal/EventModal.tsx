@@ -1,6 +1,6 @@
 import { t } from '../../lib/i18n';
 import type { MessageKey } from '../../lib/messages';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type {
   CalendarDto,
   CreateEventRequest,
@@ -119,11 +119,22 @@ export function EventModal({
   });
   const [scope, setScope] = useState<RecurrenceEditScope>('all');
   const [validationError, setValidationError] = useState<string | null>(null);
+  // Null means the fields were just reset and the next render holds the clean values.
+  const [baseline, setBaseline] = useState<string | null>('');
+  const [initialCalendarId, setInitialCalendarId] = useState('');
+  const formValues = JSON.stringify([
+    summary, isAllDay, startDateTime, endDateTime, startDate, endDate,
+    location, description, status, reminders, recurrence,
+  ]);
+  const isDirty = isOpen && !isReadOnly && baseline !== null &&
+    (formValues !== baseline || calendarId !== initialCalendarId);
 
   useEffect(() => {
     if (!isOpen) return;
+    setBaseline(null);
+    setInitialCalendarId(mode === 'edit' && initialEvent ? initialEvent.calendarId : '');
     setValidationError(null);
-    setScope('all');
+    setScope(initialEvent?.isRecurring ? 'this' : 'all');
 
     if (mode === 'edit' && initialEvent) {
       setCalendarId(initialEvent.calendarId);
@@ -177,17 +188,35 @@ export function EventModal({
   useEffect(() => {
     if (isOpen && mode === 'create' && !calendarId && defaultCalendarId) {
       setCalendarId(defaultCalendarId);
+      setInitialCalendarId(defaultCalendarId);
     }
   }, [isOpen, mode, calendarId, defaultCalendarId]);
 
   useEffect(() => {
+    if (isOpen && baseline === null) setBaseline(formValues);
+  }, [isOpen, baseline, formValues]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+
+  const requestClose = useCallback(() => {
+    if (isSaving || isDeleting) return;
+    if (isDirty && !window.confirm(t('Discard unsaved changes?'))) return;
+    onClose();
+  }, [isDirty, isSaving, isDeleting, onClose]);
+
+  useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') requestClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, requestClose]);
 
   if (!isOpen) return null;
 
@@ -224,7 +253,14 @@ export function EventModal({
       endIso = parseDateTimeInputToIso(endDateTime, timezone);
     }
 
-    if (Date.parse(endIso) <= Date.parse(startIso)) {
+    // Compare the displayed values, not rounded ISO timestamps. An occurrence's
+    // dates must not replace the series anchor during a metadata-only edit.
+    const timeChanged = !initialEvent || isAllDay !== initialEvent.isAllDay || (isAllDay
+      ? startDate !== utcMsToDateKey(initialEvent.startUtcMs, 'UTC') ||
+        endDate !== utcMsToDateKey(Math.max(initialEvent.startUtcMs, initialEvent.endUtcMs - 1), 'UTC')
+      : startDateTime !== formatDateTimeInputValue(initialEvent.startUtcMs, timezone) ||
+        endDateTime !== formatDateTimeInputValue(initialEvent.endUtcMs, timezone));
+    if (timeChanged && Date.parse(endIso) <= Date.parse(startIso)) {
       setValidationError(t('End time must be after start time.'));
       return;
     }
@@ -250,6 +286,8 @@ export function EventModal({
     }
 
     if (initialEvent) {
+      if (initialEvent.isRecurring && scope === 'all' && timeChanged &&
+          !window.confirm(t('Use these dates as the new start and end of the first event in the series?'))) return;
       onUpdate(initialEvent.uid, {
         calendarId: initialEvent.calendarId,
         etag: initialEvent.etag,
@@ -257,15 +295,13 @@ export function EventModal({
         recurrenceId: initialEvent.isRecurring
           ? initialEvent.recurrenceId ?? initialEvent.start
           : null,
-        summary: trimmedSummary,
-        start: startIso,
-        end: endIso,
-        isAllDay,
-        timezone,
-        location: location.trim() ? location.trim() : null,
-        description: description.trim() ? description.trim() : null,
-        status,
-        rrule: scope === 'this' ? undefined : rruleValue,
+        summary: summary === initialEvent.summary ? undefined : trimmedSummary,
+        ...(timeChanged ? { start: startIso, end: endIso, isAllDay, timezone } : {}),
+        location: location === (initialEvent.location ?? '') ? undefined : location.trim() || null,
+        description: description === (initialEvent.description ?? '') ? undefined : description.trim() || null,
+        status: status === (initialEvent.status ?? 'CONFIRMED') ? undefined : status,
+        rrule: scope === 'this' || rruleValue === buildRruleFromFormState(parseRruleToFormState(initialEvent.rrule))
+          ? undefined : rruleValue,
         reminderMinutes: changedReminders(initialEvent.reminderMinutes, reminders),
       });
     }
@@ -273,6 +309,8 @@ export function EventModal({
 
   const handleDeleteClick = () => {
     if (!initialEvent) return;
+    if (initialEvent.isRecurring && scope === 'all' &&
+        !window.confirm(t('Delete the entire series, including all occurrences?'))) return;
     onDelete({
       uid: initialEvent.uid,
       calendarId: initialEvent.calendarId,
@@ -292,7 +330,7 @@ export function EventModal({
       aria-modal='true'
       aria-label={mode === 'create' ? t('Create event') : t('Edit event')}
       className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-4'
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
         className='w-full max-w-lg max-h-[94dvh] flex flex-col rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden'
@@ -314,7 +352,7 @@ export function EventModal({
           )}
           <button
             type='button'
-            onClick={onClose}
+            onClick={requestClose}
             aria-label={t('Close modal')}
             className='p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100'
           >
@@ -598,7 +636,7 @@ export function EventModal({
             <div className='flex items-center gap-2'>
               <button
                 type='button'
-                onClick={onClose}
+                onClick={requestClose}
                 className='px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100'
               >
                 {t('Cancel')}

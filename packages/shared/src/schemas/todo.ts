@@ -23,6 +23,8 @@ export const TodoDtoSchema = z.object({
   percentComplete: z.number().int().min(0).max(100),
   due: z.string().nullable(),
   dueAtUtc: z.number().nullable(),
+  /** True for a DATE deadline, whose due value is UTC midnight of that date. */
+  dueIsAllDay: z.boolean(),
   dtstartUtc: z.number().nullable(),
   completedAtUtc: z.number().nullable(),
   estimatedMinutes: z.number().int().min(5).max(1440),
@@ -51,6 +53,7 @@ export const CreateTodoRequestSchema = z.object({
   status: TodoStatusSchema.optional().default('NEEDS-ACTION'),
   priority: z.number().int().min(0).max(9).optional().default(0),
   due: IsoDateTimeSchema.nullable().optional(),
+  dueIsAllDay: z.boolean().optional(),
   estimatedMinutes: z.number().int().min(5).max(1440).optional().default(30),
   categories: z.array(z.string().max(64)).optional(),
 });
@@ -65,6 +68,7 @@ export const UpdateTodoRequestSchema = z.object({
   priority: z.number().int().min(0).max(9).optional(),
   percentComplete: z.number().int().min(0).max(100).optional(),
   due: IsoDateTimeSchema.nullable().optional(),
+  dueIsAllDay: z.boolean().optional(),
   estimatedMinutes: z.number().int().min(5).max(1440).optional(),
   categories: z.array(z.string().max(64)).optional(),
 });

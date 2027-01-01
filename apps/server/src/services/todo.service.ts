@@ -43,7 +43,7 @@ function assertCalendarOwnership(db: Db, accountId: string, calendarId: string):
   return cal;
 }
 
-function toTodoDto(row: TodoRow, etag: string | null, syncStatus: string): TodoDto {
+function toTodoDto(row: TodoRow, etag: string | null, syncStatus: string, rawIcs: string): TodoDto {
   let categories: string[] = [];
   try {
     const parsed = JSON.parse(row.categoriesJson ?? '[]') as unknown;
@@ -65,6 +65,8 @@ function toTodoDto(row: TodoRow, etag: string | null, syncStatus: string): TodoD
     percentComplete: row.percentComplete,
     due: row.dueAtUtc !== null ? new Date(row.dueAtUtc).toISOString() : null,
     dueAtUtc: row.dueAtUtc,
+    // Read from the stored resource so rows cached by older versions need no migration.
+    dueIsAllDay: row.dueAtUtc !== null && /^DUE(?:;[^:\r\n]*)?:\d{8}[ \t]*\r?$/im.test(rawIcs),
     dtstartUtc: row.dtstartUtc,
     completedAtUtc: row.completedAtUtc,
     estimatedMinutes: row.estimatedMinutes ?? 30,
@@ -97,6 +99,7 @@ export function listTodos(db: Db, accountId: string, query: ListTodosQuery): Tod
       todo: todos,
       etag: calendarObjects.etag,
       syncStatus: calendarObjects.syncStatus,
+      rawIcs: calendarObjects.rawIcs,
     })
     .from(todos)
     .innerJoin(calendarObjects, eq(todos.objectId, calendarObjects.id))
@@ -113,7 +116,7 @@ export function listTodos(db: Db, accountId: string, query: ListTodosQuery): Tod
       if (effectiveStatus === 'open') return r.todo.status !== 'COMPLETED' && r.todo.status !== 'CANCELLED';
       return r.todo.status === effectiveStatus;
     })
-    .map((r) => toTodoDto(r.todo, r.etag, r.syncStatus));
+    .map((r) => toTodoDto(r.todo, r.etag, r.syncStatus, r.rawIcs));
 }
 
 export async function createTodo(
@@ -134,6 +137,7 @@ export async function createTodo(
     status: input.status,
     priority: input.priority,
     due: input.due ?? null,
+    dueIsAllDay: input.dueIsAllDay,
     estimatedMinutes: input.estimatedMinutes,
     categories: input.categories,
   });
@@ -161,7 +165,7 @@ export async function createTodo(
   });
 
   const row = db.select().from(todos).where(eq(todos.objectId, stored.objectId)).get()!;
-  return toTodoDto(row, stored.etag, 'synced');
+  return toTodoDto(row, stored.etag, 'synced', rawIcs);
 }
 
 export async function updateTodo(
@@ -192,6 +196,7 @@ export async function updateTodo(
     priority: input.priority,
     percentComplete: input.percentComplete,
     due: input.due,
+    dueIsAllDay: input.dueIsAllDay,
     estimatedMinutes: input.estimatedMinutes,
     categories: input.categories,
   });
@@ -254,7 +259,7 @@ export async function updateTodo(
   });
 
   const row = db.select().from(todos).where(eq(todos.objectId, stored.objectId)).get()!;
-  return toTodoDto(row, stored.etag, 'synced');
+  return toTodoDto(row, stored.etag, 'synced', updatedIcs);
 }
 
 export async function deleteTodo(
@@ -332,6 +337,7 @@ export async function timeBlockTodo(
       todo: todos,
       etag: calendarObjects.etag,
       syncStatus: calendarObjects.syncStatus,
+      rawIcs: calendarObjects.rawIcs,
     })
     .from(todos)
     .innerJoin(calendarObjects, eq(todos.objectId, calendarObjects.id))
@@ -376,6 +382,6 @@ export async function timeBlockTodo(
       etag: created.etag,
     },
     occurrence,
-    todo: toTodoDto(todoRow.todo, todoRow.etag, todoRow.syncStatus),
+    todo: toTodoDto(todoRow.todo, todoRow.etag, todoRow.syncStatus, todoRow.rawIcs),
   };
 }

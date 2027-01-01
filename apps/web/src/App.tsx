@@ -387,8 +387,9 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   );
 
   const handleCreateTodo = useCallback(
-    (payload: CreateTodoRequest) => {
+    (payload: CreateTodoRequest, onSuccess: () => void) => {
       createTodoMutation.mutate(payload, {
+        onSuccess,
         onError: (err) => showNotice('error', t('Could not create task: {error}', { error: formatError(err) })),
       });
     },
@@ -396,10 +397,11 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   );
 
   const handleUpdateTodo = useCallback(
-    (uid: string, payload: UpdateTodoRequest) => {
+    (uid: string, payload: UpdateTodoRequest, onSuccess?: () => void) => {
       updateTodoMutation.mutate(
         { uid, payload },
         {
+          onSuccess,
           onError: (err) => {
             if (err instanceof ApiClientError && err.status === 409) {
               setConflictsOpen(true);
