@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Added
 - **HTTP Digest authentication** in the CalDAV client (RFC 7616 / RFC 2617: `MD5`, `MD5-sess`, `SHA-256`, `SHA-256-sess`, `SHA-512-256`, `SHA-512-256-sess`, `qop=auth` and legacy fallback, automatic Basic-to-Digest negotiation on `401`, challenge caching, and `stale=true` nonce refresh). Baïkal now works out of the box with its default Digest setting.
 - **Instant search (`GET /api/search` & `SearchModal`)** across cached event titles, descriptions and locations, plus task titles and descriptions. Includes Unicode normalization and case-insensitive matching, `/` and `Ctrl+K` / `Cmd+K` shortcuts, keyboard navigation, jumping to out-of-range event dates, and focusing completed tasks on mobile.
@@ -29,3 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Incremental CalDAV sync (`sync-token`, `getctag`, `getetag`) with `If-Match` / `If-None-Match` ETag conflict detection and resolution UI.
 - React + Vite + Tailwind + TanStack Query frontend with Week, Day, and Month views, `VTODO` sidebar, drag-and-drop event move/resize, task time-blocking, responsive drawers, light/dark themes, and keyboard shortcuts.
 - Single-container multi-arch (`linux/amd64`, `linux/arm64`) production Docker image published to GHCR.
+
+[Unreleased]: https://github.com/Wikus12345yt/calvora/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Wikus12345yt/calvora/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Wikus12345yt/calvora/releases/tag/v0.1.0

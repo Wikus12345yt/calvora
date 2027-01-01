@@ -44,7 +44,7 @@
 
 ## Deploy with Docker Compose
 
-> **Development version:** The source tree includes the upcoming `v0.2.0` improvements. The published `0.1.0` image does not include Digest authentication, instant search, or background sync. Build from source to try these features.
+> **[Calvora v0.2.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.2.0)** adds Baïkal Digest authentication, instant search and automatic sync. See the [upgrade instructions](#backups-and-upgrades) before updating an existing installation.
 
 Calvora is a **client**, not a CalDAV server. Use an existing CalDAV account, or try the [development stack with Radicale](#run-locally-with-docker). The production image serves the React app and `/api` from one Node.js process. No separate Vite server is needed.
 
@@ -77,10 +77,12 @@ Forward **HTTPS** from a reverse proxy on the same host to `http://127.0.0.1:300
 Tagged releases (`v*`) publish multi-architecture (`linux/amd64`, `linux/arm64`) images to GitHub Container Registry via GitHub Actions:
 
 ```sh
-docker pull ghcr.io/wikus12345yt/calvora:0.1.0
+docker pull ghcr.io/wikus12345yt/calvora:0.2.0
 ```
 
-Compose builds for the host by default (`build: .`). To use a published image instead, replace `build: .` with `image: ghcr.io/wikus12345yt/calvora:0.1.0` in `docker-compose.yml`. To export both Linux variants locally as an OCI archive, use a Buildx builder with multi-platform support:
+Compose builds for the host by default (`build: .`). To use a published image instead, replace `build: .` with `image: ghcr.io/wikus12345yt/calvora:0.2.0` in `docker-compose.yml` and run `docker compose up -d --wait`. Pin a version for predictable upgrades; `latest` follows new releases.
+
+To export both Linux variants locally as an OCI archive, use a Buildx builder with multi-platform support:
 
 ```sh
 docker buildx build --platform linux/amd64,linux/arm64 \
@@ -103,6 +105,10 @@ Calvora supports HTTP Basic and Digest authentication. It initially sends Basic 
 ### Backups and upgrades
 
 The named `calvora_data` volume holds `/data/calvora.db`, including sessions, cached calendars and unresolved edits. Back up the entire volume while Calvora is stopped and protect `.env` separately. Also back up the upstream CalDAV server. Do **not** run `docker compose down -v` to update: it deletes the volume.
+
+**Using a published image:** keep your existing `APP_SECRET`, volume and Compose project name. Set the image tag to `0.2.0`, then run `docker compose pull calvora` and `docker compose up -d --wait`. Users behind the same reverse proxy share a login limit; see [Security & Privacy](#security--privacy).
+
+**Building from source:**
 
 ```sh
 # After taking a backup, from the same checkout and with the same .env:
@@ -303,6 +309,7 @@ See the [v0.2.0 checklist and future backlog](docs/TODO_V0_2.md) for the current
 - [x] **Phase 3.5 — Docker & Testing Stabilization:** One-command Docker dev startup, service health checks, auto-provisioned Radicale test calendar, localhost-only dev ports, frontend unit tests, live Radicale integration tests, and Playwright Chromium E2E tests.
 - [x] **Phase 4 — Drag-and-Drop & Production Docker:** Move and resize events, drag tasks onto the calendar, and serve the frontend and API from one container.
 - [x] **Phase 5 — Public Release Readiness (`v0.1.0`):** Responsive mobile/tablet drawers, light & dark themes, brand logo & favicon, README screenshots, security hardening (`CALDAV_ALLOWED_ORIGINS`, CSP, Fetch Metadata CSRF check, zero production `pnpm audit` advisories), GitHub Actions CI, and automated GHCR multi-arch release publishing.
+- [x] **`v0.2.0` — Sync, search and compatibility:** Automatic refresh, instant event and task search, Baïkal Digest support, connection throttling, session cleanup and live tests against both CalDAV servers.
 
 ---
 

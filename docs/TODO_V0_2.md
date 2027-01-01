@@ -1,6 +1,6 @@
 # Calvora v0.2.0 — Improvement & Feature Checklist
 
-Status: implemented and verified locally and in GitHub Actions. Release approval is pending. See the [changelog](../CHANGELOG.md) for user-facing changes and [contributing guide](../CONTRIBUTING.md) to reproduce the checks.
+Status: approved for release. See the [changelog](../CHANGELOG.md) for user-facing changes and the [contributing guide](../CONTRIBUTING.md) to reproduce the checks.
 
 ## Priority 1 — Core UX, compatibility & security
 
@@ -38,7 +38,8 @@ Status: implemented and verified locally and in GitHub Actions. Release approval
 ## Release gates
 
 - [x] Verify the implementation commit [`a955d5a`](https://github.com/Wikus12345yt/calvora/commit/a955d5a3114832d6682daab6dd7cd53fbef028df) in [GitHub Actions run 53110420052](https://github.com/Wikus12345yt/calvora/actions/runs/53110420052): build, production audit, type checks, unit tests, Radicale and Baïkal integration tests, Chromium E2E and production Docker build passed.
-- [ ] After approval, publish `v0.2.0`, update release references and verify the GHCR tags for AMD64 and ARM64.
+- [x] Obtain release approval, merge the tested implementation into `main` and update README and changelog references.
+- [ ] Publish `v0.2.0` and verify the public GHCR tags `0.2.0` and `latest` on AMD64 and ARM64.
 
 ## Backlog (future v0.3.0+)
 
