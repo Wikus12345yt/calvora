@@ -7,6 +7,7 @@ import type {
   DeleteEventRequest,
   DeleteTodoQuery,
   EventOccurrenceDto,
+  IcsImportConfirmRequest,
   ResolveConflictRequest,
   TimeBlockTodoRequest,
   TodoDto,
@@ -164,6 +165,39 @@ export function useSaveCalendarNameMutation(sessionId: string) {
       }
     },
   });
+}
+
+export function useIcsImport(sessionId: string) {
+  const qc = useQueryClient();
+  const current = () => qc.getQueryData<AuthSessionPayload | null>(queryKeys.session)?.session.id === sessionId;
+  const onError = (error: Error) => {
+    if (current() && error instanceof ApiClientError && error.status === 401) {
+      void qc.invalidateQueries({ queryKey: queryKeys.session });
+    }
+  };
+
+  // Never queue a private file for later transmission or retry an uncertain create.
+  // Discard the mutation's copy of the upload as soon as its observer detaches.
+  const policy = { retry: false, networkMode: 'always', gcTime: 0, onError } as const;
+  const preview = useMutation({
+    ...policy,
+    mutationFn: ({ id, ics, signal }: { id: string; ics: string; signal: AbortSignal }) =>
+      calendarsApi.previewImport(id, ics, signal),
+  });
+  const confirm = useMutation({
+    ...policy,
+    mutationFn: ({ id, payload }: { id: string; payload: IcsImportConfirmRequest }) =>
+      calendarsApi.confirmImport(id, payload),
+    onSettled: (_result, error) => {
+      if (!current() || (error instanceof ApiClientError && error.status === 401)) return;
+      // Some resources may already be saved even if the response was interrupted.
+      for (const queryKey of [queryKeys.calendars, queryKeys.eventsAll, queryKeys.todosAll,
+        queryKeys.search(sessionId), queryKeys.conflicts]) {
+        void qc.invalidateQueries({ queryKey });
+      }
+    },
+  });
+  return { preview, confirm };
 }
 
 type CalendarPreferences = Pick<UpdateCalendarRequest, 'visible' | 'color'>;

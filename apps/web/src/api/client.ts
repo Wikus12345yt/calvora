@@ -9,6 +9,9 @@ import type {
   DeleteEventRequest,
   DeleteTodoQuery,
   EventOccurrenceDto,
+  IcsImportConfirmRequest,
+  IcsImportPreview,
+  IcsImportResult,
   ResolveConflictRequest,
   SearchResponse,
   SessionInfoDto,
@@ -135,6 +138,18 @@ export const authApi = {
 };
 
 export const calendarsApi = {
+  previewImport(calendarId: string, ics: string, signal?: AbortSignal): Promise<IcsImportPreview> {
+    return request<IcsImportPreview>(`/calendars/${encodeURIComponent(calendarId)}/import/preview`, {
+      method: 'POST', body: JSON.stringify({ ics }), signal,
+      cache: 'no-store', redirect: 'error',
+    });
+  },
+  confirmImport(calendarId: string, payload: IcsImportConfirmRequest): Promise<IcsImportResult> {
+    return request<IcsImportResult>(`/calendars/${encodeURIComponent(calendarId)}/import`, {
+      method: 'POST', body: JSON.stringify(payload),
+      cache: 'no-store', redirect: 'error',
+    });
+  },
   exportIcs(calendarId: string, objectId: string | undefined, signal: AbortSignal): Promise<Blob> {
     const eventPath = objectId === undefined ? '' : `/events/${encodeURIComponent(objectId)}`;
     const path = `/calendars/${encodeURIComponent(calendarId)}${eventPath}/export.ics`;

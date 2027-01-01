@@ -58,7 +58,7 @@ export function createEventRoutes(deps: AppDeps): Hono<AppBindings> {
   app.patch('/:uid', async (c) => {
     const account = c.get('account');
     const session = c.get('session');
-    const uid = decodeURIComponent(c.req.param('uid'));
+    const uid = c.req.param('uid');
     const body = await c.req.json();
     const input = UpdateEventRequestSchema.parse(body);
 
@@ -79,7 +79,7 @@ export function createEventRoutes(deps: AppDeps): Hono<AppBindings> {
 
   app.delete('/:uid', async (c) => {
     const account = c.get('account');
-    const uid = decodeURIComponent(c.req.param('uid'));
+    const uid = c.req.param('uid');
     const query = DeleteEventRequestSchema.parse(c.req.query());
 
     const result = await deleteEvent(deps.db, account, uid, query, {

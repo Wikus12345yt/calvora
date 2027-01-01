@@ -6,7 +6,6 @@ import {
   formatRecurrenceKey,
   icalTimeToUtcMs,
   parseIsoToUtcMs,
-  registerVTimezones,
   setIcalDateProperty,
 } from './timezones.js';
 
@@ -220,7 +219,6 @@ function applyEventFields(
 export function mutateEventIcs(rawIcs: string, patch: MutateEventIcsPatch): string {
   const jcal = ICAL.parse(rawIcs);
   const vcal = new ICAL.Component(jcal);
-  registerVTimezones(vcal);
 
   const master = findMasterVEvent(vcal);
   const masterDtstart = master.getFirstProperty('dtstart');
@@ -290,7 +288,6 @@ export function excludeOccurrenceIcs(
 ): string {
   const jcal = ICAL.parse(rawIcs);
   const vcal = new ICAL.Component(jcal);
-  registerVTimezones(vcal);
 
   const master = findMasterVEvent(vcal);
   const masterDtstart = master.getFirstProperty('dtstart');
@@ -377,7 +374,6 @@ export function createTodoIcs(input: CreateTodoIcsInput): string {
 export function mutateTodoIcs(rawIcs: string, patch: MutateTodoIcsPatch): string {
   const jcal = ICAL.parse(rawIcs);
   const vcal = new ICAL.Component(jcal);
-  registerVTimezones(vcal);
 
   const vtodo = vcal.getFirstSubcomponent('vtodo');
   if (!vtodo) {

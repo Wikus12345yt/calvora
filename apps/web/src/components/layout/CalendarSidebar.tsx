@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CalendarDto } from '@calvora/shared';
-import { Check, ChevronLeft, ChevronRight, Keyboard, Lock, Pencil, Plus } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Keyboard, Lock, Pencil, Plus, Upload } from 'lucide-react';
 import type { CalendarNameTarget } from './CalendarNameDialog';
 import { IcsExportButton } from './IcsExportButton';
 import {
@@ -17,6 +17,7 @@ interface CalendarSidebarProps {
   onToggleCalendar: (calendarId: string, visible: boolean) => void;
   onChangeColor: (calendarId: string, color: string) => void;
   onEditName: (target: CalendarNameTarget) => void;
+  onImport: (() => void) | null;
 }
 
 const COLOR_SWATCHES = [
@@ -55,6 +56,7 @@ export function CalendarSidebar({
   onToggleCalendar,
   onChangeColor,
   onEditName,
+  onImport,
 }: CalendarSidebarProps) {
   const [miniMonthAnchor, setMiniMonthAnchor] = useState<string>(anchorDateKey);
   const [editingColorId, setEditingColorId] = useState<string | null>(null);
@@ -143,6 +145,13 @@ export function CalendarSidebar({
           </h3>
           <div className='flex items-center gap-2'>
             <span className='text-[11px] text-slate-500'>{calendars.length}</span>
+            {onImport && (
+              <button type='button' aria-label='Import .ics' title='Import .ics' aria-haspopup='dialog'
+                onClick={() => { setEditingColorId(null); onImport(); }}
+                className='rounded-lg p-2 text-brand-700 hover:bg-brand-50'>
+                <Upload aria-hidden='true' className='h-4 w-4' />
+              </button>
+            )}
             <button type='button' aria-label='New calendar' title='New calendar' aria-haspopup='dialog'
               onClick={() => { setEditingColorId(null); onEditName('new'); }}
               className='rounded-lg p-2 text-brand-700 hover:bg-brand-50'>

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, lte } from 'drizzle-orm';
 import type {
   AccountDto,
   CalendarDto,
@@ -186,6 +186,8 @@ export async function connectAccount(
     .select()
     .from(calendars)
     .where(eq(calendars.accountId, accountId))
+    // Match GET /api/calendars so the default calendar does not change after a reload.
+    .orderBy(asc(calendars.displayName), asc(calendars.href))
     .all();
 
   return {

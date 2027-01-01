@@ -17,6 +17,118 @@ const calendarResponse = z.object({ calendar: CalendarDtoSchema });
 const calendarList = z.object({ calendars: CalendarDtoSchema.array() });
 
 for (const fixture of fixtures) {
+  it.skipIf(!fixture.enabled)(`${fixture.name}: imports events and tasks, preserves series and skips repeated imports`, async () => {
+    const credentials = { serverUrl: fixture.url, username: 'testuser', password: 'testpass' };
+    const handle = createDatabase(':memory:');
+    const app = createApp({ db: handle.db, env: loadEnv({ NODE_ENV: 'test', APP_SECRET: crypto.randomUUID() }) });
+    const remote = new CaldavClient(credentials);
+    const suffix = crypto.randomUUID();
+    const eventUid = `series-${suffix}@example.org`;
+    const taskUid = `task-${suffix}@example.org`;
+    let cookie = '';
+    let createdHref: string | undefined;
+    const api = (path: string, method = 'GET', body?: object) => app.request(`/api/${path}`, {
+      method, headers: { cookie, 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body),
+    });
+    const ics = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Calvora//Import integration test//EN',
+      'BEGIN:VTIMEZONE', 'TZID:Europe/Warsaw',
+      'BEGIN:STANDARD', 'DTSTART:19701025T030000', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100',
+      'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD',
+      'BEGIN:DAYLIGHT', 'DTSTART:19700329T020000', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200',
+      'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT', 'END:VTIMEZONE',
+      'BEGIN:VEVENT', `UID:${eventUid}`, 'DTSTAMP:20280101T100000Z',
+      'DTSTART;TZID=Europe/Warsaw:20280325T090000', 'DTEND;TZID=Europe/Warsaw:20280325T100000',
+      'SUMMARY:Warsztaty — Łódź', 'RRULE:FREQ=DAILY;COUNT=3', 'X-IMPORT-TEST:keep',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT15M', 'DESCRIPTION:Prepare', 'END:VALARM',
+      'END:VEVENT',
+      'BEGIN:VEVENT', `UID:${eventUid}`, 'DTSTAMP:20280101T100000Z',
+      'RECURRENCE-ID;TZID=Europe/Warsaw:20280326T090000',
+      'DTSTART;TZID=Europe/Warsaw:20280326T120000', 'DTEND;TZID=Europe/Warsaw:20280326T130000',
+      'SUMMARY:Rescheduled workshop', 'END:VEVENT',
+      'BEGIN:VTODO', `UID:${taskUid}`, 'DTSTAMP:20280101T100000Z',
+      'SUMMARY:Prepare materials', 'STATUS:NEEDS-ACTION', 'END:VTODO',
+      'END:VCALENDAR', '',
+    ].join('\r\n');
+    try {
+      const login = await api('auth/connect', 'POST', { ...credentials, timezone: 'Europe/Warsaw' });
+      expect(login.status).toBe(200);
+      cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+      const initial = calendarList.parse(await login.json()).calendars;
+      const home = (await remote.discover()).calendarHomeUrl.replace(/\/?$/, '/');
+      const created = await api('calendars', 'POST', { displayName: `Import QA ${suffix}` });
+      expect(created.status).toBe(201);
+      const { calendar } = calendarResponse.parse(await created.json());
+      expect(calendar.href.startsWith(home)).toBe(true);
+      expect(calendar.href.slice(home.length)).toMatch(/^[a-f0-9-]{36}\/$/i);
+      expect(initial.some(item => item.href === calendar.href)).toBe(false);
+      createdHref = calendar.href;
+      const path = `calendars/${encodeURIComponent(calendar.id)}`;
+      const previewSchema = z.object({ previewToken: z.string().min(1), items: z.array(z.object({
+        uid: z.string(), status: z.string(), overrides: z.number(),
+      })) });
+      const preview = await api(`${path}/import/preview`, 'POST', { ics });
+      expect(preview.status).toBe(200);
+      expect(preview.headers.get('cache-control')).toContain('no-store');
+      const proposed = previewSchema.parse(await preview.json());
+      expect(proposed.items).toEqual([
+        { uid: eventUid, status: 'ready', overrides: 1 },
+        { uid: taskUid, status: 'ready', overrides: 0 },
+      ]);
+      expect(await remote.listObjectEtags(calendar.href)).toHaveLength(0);
+      const confirmed = await api(`${path}/import`, 'POST', { ics, previewToken: proposed.previewToken });
+      expect(confirmed.status).toBe(200);
+      expect(await confirmed.json()).toMatchObject({ items: [
+        { uid: eventUid, status: 'imported', overrides: 1 },
+        { uid: taskUid, status: 'imported', overrides: 0 },
+      ] });
+
+      // Read directly from a fresh DAV client, independently of Calvora's SQLite projections.
+      const fresh = new CaldavClient(credentials);
+      const refs = await fresh.listObjectEtags(calendar.href);
+      expect(refs).toHaveLength(2);
+      const objects = await Promise.all(refs.map(async ref => {
+        expect(ref.href.startsWith(calendar.href)).toBe(true);
+        expect(ref.href.slice(calendar.href.length)).toMatch(/^[a-f0-9-]{36}\.ics$/i);
+        expect(ref.etag).toBeTruthy();
+        const saved = await fresh.getObject(ref.href);
+        return ICAL.Component.fromString(saved.rawIcs);
+      }));
+      const series = objects.find(obj => obj.getFirstSubcomponent('vevent'))!;
+      const task = objects.find(obj => obj.getFirstSubcomponent('vtodo'))!;
+      expect(series.getAllSubcomponents('vevent')).toHaveLength(2);
+      expect(series.getFirstSubcomponent('vtimezone')?.getFirstPropertyValue('tzid')).toBe('Europe/Warsaw');
+      const master = series.getAllSubcomponents('vevent').find(event => !event.getFirstProperty('recurrence-id'))!;
+      expect(master.getFirstPropertyValue('uid')).toBe(eventUid);
+      expect(master.getFirstPropertyValue('summary')).toBe('Warsztaty — Łódź');
+      expect(master.getFirstPropertyValue('x-import-test')).toBe('keep');
+      expect(master.getFirstSubcomponent('valarm')?.getFirstPropertyValue('action')).toBe('DISPLAY');
+      expect(series.getAllSubcomponents('vevent').filter(event => event.getFirstProperty('recurrence-id'))).toHaveLength(1);
+      expect(task.getFirstSubcomponent('vtodo')?.getFirstPropertyValue('uid')).toBe(taskUid);
+      expect((await api('sync', 'POST', { calendarId: calendar.id, forceFull: true })).status).toBe(200);
+      const download = await api(`${path}/export.ics`);
+      expect(download.status).toBe(200);
+      const exported = ICAL.Component.fromString(await download.text());
+      expect(exported.getAllSubcomponents('vevent')).toHaveLength(2);
+      expect(exported.getAllSubcomponents('vtodo')).toHaveLength(1);
+      expect(exported.getAllSubcomponents('vtimezone')).toHaveLength(1);
+      const repeated = await api(`${path}/import/preview`, 'POST', { ics });
+      expect(repeated.status).toBe(200);
+      const second = previewSchema.parse(await repeated.json());
+      expect(second.items.map(item => item.status)).toEqual(['duplicate', 'duplicate']);
+      const skipped = await api(`${path}/import`, 'POST', { ics, previewToken: second.previewToken });
+      expect(skipped.status).toBe(200);
+      expect(await skipped.json()).toMatchObject({ items: [{ status: 'duplicate' }, { status: 'duplicate' }] });
+      const after = await fresh.listObjectEtags(calendar.href);
+      expect(after).toHaveLength(2);
+      expect(after).toEqual(expect.arrayContaining(refs));
+    } finally {
+      handle.close();
+      if (createdHref) await remote.deleteObject(createdHref);
+    }
+  });
+
   it.skipIf(!fixture.enabled)(`${fixture.name}: creates and renames a calendar without losing events or local settings`, async () => {
     const credentials = { serverUrl: fixture.url, username: 'testuser', password: 'testpass' };
     const handle = createDatabase(':memory:');

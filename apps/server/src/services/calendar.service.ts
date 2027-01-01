@@ -22,7 +22,7 @@ export function listAccountCalendars(db: Db, accountId: string): CalendarDto[] {
     .select()
     .from(calendars)
     .where(eq(calendars.accountId, accountId))
-    .orderBy(asc(calendars.displayName))
+    .orderBy(asc(calendars.displayName), asc(calendars.href))
     .all();
   return rows.map(toCalendarDto);
 }

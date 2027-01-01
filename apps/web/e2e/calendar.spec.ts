@@ -28,9 +28,12 @@ async function write(page: Page, method: string, path: string, click: () => Prom
 }
 
 async function downloadIcs(page: Page, click: () => Promise<void>) {
-  const pending = page.waitForEvent('download');
-  await click();
-  const file = await pending;
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/export.ics'))
+      .then(response => expect(response.status()).toBe(200)),
+    click(),
+  ]);
   expect(file.suggestedFilename()).toMatch(/\.ics$/i);
   const stream = await file.createReadStream();
   const decoder = new TextDecoder();
@@ -60,9 +63,16 @@ test('creates, reloads, edits and deletes an event and manages a task', async ({
   await login(page);
   await page.keyboard.press('n');
   const modal = page.getByRole('dialog');
+  // Other writable calendars can be present. Write both objects to the collection we export.
+  const calendar = modal.getByRole('combobox', { name: 'Calendar', exact: true });
+  await calendar.selectOption({ label: 'Calvora Dev' });
+  const calendarId = await calendar.inputValue();
+  expect(calendarId).not.toBe('');
   await modal.getByPlaceholder('Add title').fill(event);
   await write(page, 'POST', 'events', () => modal.getByRole('button', { name: 'Create Event' }).click());
   await expect(modal).toBeHidden();
+  const taskCalendar = page.getByRole('combobox', { name: 'Task calendar', exact: true });
+  if (await taskCalendar.count()) await taskCalendar.selectOption(calendarId);
   await page.getByPlaceholder('Add a task...').fill(task);
   await write(page, 'POST', 'todos', () => page.getByRole('button', { name: 'Add task' }).click());
 
@@ -218,8 +228,134 @@ test.describe('calendar editors', () => {
     }
   });
 
+  test('previews an .ics file, imports a series and task once, and skips existing UIDs', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+    const suffix = crypto.randomUUID();
+    const displayName = `Import QA ${suffix.slice(0, 8)}`;
+    const before = await page.request.get('/api/calendars');
+    expect(before.status()).toBe(200);
+    const existing = (await before.json()).calendars as Array<{ href: string }>;
+    const created = await page.request.post('/api/calendars', { data: { displayName } });
+    expect(created.status()).toBe(201);
+    const { calendar } = await created.json() as { calendar: { id: string; href: string } };
+    expect(calendar.href).toMatch(/^\/testuser\/[0-9a-f-]{36}\/$/i);
+    expect(existing.some(item => item.href === calendar.href)).toBe(false);
+    const seriesUid = `series-${suffix}`;
+    const taskUid = `task-${suffix}`;
+    const source = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Calvora//Browser test//EN',
+      'BEGIN:VEVENT', `UID:${seriesUid}`, 'DTSTAMP:20280101T100000Z',
+      'DTSTART:20280103T090000Z', 'DTEND:20280103T100000Z', 'SUMMARY:Łódź — warsztaty',
+      'RRULE:FREQ=DAILY;COUNT=2', 'X-CALVORA-QA:preserved',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT15M', 'DESCRIPTION:Prepare', 'END:VALARM',
+      'END:VEVENT', 'BEGIN:VEVENT', `UID:${seriesUid}`, 'DTSTAMP:20280101T100000Z',
+      'RECURRENCE-ID:20280104T090000Z', 'DTSTART:20280104T120000Z',
+      'DTEND:20280104T130000Z', 'SUMMARY:Rescheduled workshop', 'END:VEVENT',
+      'BEGIN:VTODO', `UID:${taskUid}`, 'DTSTAMP:20280101T100000Z',
+      'SUMMARY:Przygotować materiały', 'STATUS:NEEDS-ACTION', 'END:VTODO',
+      'END:VCALENDAR', '',
+    ].join('\r\n');
+    const file = { name: 'workshops.ics', mimeType: 'text/calendar', buffer: Buffer.from(source) };
+    let confirmations = 0;
+    page.on('request', request => {
+      if (request.method() === 'POST' && request.url().endsWith(`/calendars/${calendar.id}/import`)) confirmations++;
+    });
+    try {
+      await page.reload();
+      const opener = page.getByRole('button', { name: 'Import .ics', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Import .ics', exact: true });
+      const destination = dialog.getByRole('combobox', { name: 'Destination calendar' });
+      const upload = dialog.getByLabel('iCalendar file');
+      const preview = dialog.getByRole('button', { name: 'Preview', exact: true });
+      const confirm = dialog.getByRole('button', { name: 'Import 2 items', exact: true });
+      const openPreview = async () => {
+        await opener.click();
+        await expect(dialog).toBeVisible();
+        await expect(preview).toBeDisabled();
+        await destination.selectOption(calendar.id);
+        await upload.setInputFiles(file);
+        await preview.click();
+        await expect(dialog.getByText('Łódź — warsztaty', { exact: true })).toBeVisible();
+        await expect(dialog.getByText('Przygotować materiały', { exact: true })).toBeVisible();
+      };
+      await openPreview();
+      await expect(dialog.getByText('1 override', { exact: true })).toBeVisible();
+      await expect(confirm).toBeEnabled();
+      expect(confirmations).toBe(0);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(opener).toBeFocused();
+      expect(confirmations).toBe(0);
+
+      await openPreview();
+      const completed = page.waitForResponse(response => response.url().endsWith(`/calendars/${calendar.id}/import`));
+      await confirm.click();
+      const result = await completed;
+      expect(result.status()).toBe(200);
+      expect((await result.json()).items).toEqual([
+        expect.objectContaining({ uid: seriesUid, status: 'imported', overrides: 1 }),
+        expect.objectContaining({ uid: taskUid, status: 'imported', overrides: 0 }),
+      ]);
+      await expect(dialog.getByText('Imported', { exact: true })).toHaveCount(2);
+      expect(confirmations).toBe(1);
+      await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+
+      const exported = await page.request.get(`/api/calendars/${calendar.id}/export.ics`);
+      expect(exported.status()).toBe(200);
+      const saved = (await exported.text()).replace(/\r?\n[ \t]/g, '');
+      expect(saved.split(`UID:${seriesUid}`)).toHaveLength(3);
+      expect(saved.split(`UID:${taskUid}`)).toHaveLength(2);
+      expect(saved).toContain('RECURRENCE-ID:20280104T090000Z');
+      expect(saved).toContain('BEGIN:VALARM');
+      expect(saved).toContain('X-CALVORA-QA:preserved');
+
+      await openPreview();
+      await expect(dialog.getByText('Duplicate', { exact: true })).toHaveCount(2);
+      await expect(dialog.getByRole('button', { name: /^Import \d+ items?$/, disabled: false })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      expect(confirmations).toBe(1);
+    } finally {
+      // Only remove the newly created UUID collection on disposable Radicale.
+      const removed = await page.request.delete(`http://radicale:5232${calendar.href}`, {
+        headers: { Authorization: `Basic ${btoa('testuser:testpass')}` }, maxRedirects: 0,
+      });
+      expect([200, 204]).toContain(removed.status());
+      const synced = await page.request.post('/api/sync', { data: { forceFull: true } });
+      expect(synced.status()).toBe(200);
+    }
+  });
+
   test.describe('phone drawer', () => {
     test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });
+
+    test('rejects oversized and invalid UTF-8 files locally and returns to the calendar drawer', async ({ page }) => {
+      let requests = 0;
+      page.on('request', request => {
+        if (/\/calendars\/[^/]+\/import(?:\/preview)?$/.test(request.url())) requests++;
+      });
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Open calendars' }).tap();
+      const drawer = page.getByRole('dialog', { name: 'Calendars', exact: true });
+      const opener = drawer.getByRole('button', { name: 'Import .ics', exact: true });
+      await opener.tap();
+      const dialog = page.getByRole('dialog', { name: 'Import .ics', exact: true });
+      const upload = dialog.getByLabel('iCalendar file');
+      const preview = dialog.getByRole('button', { name: 'Preview', exact: true });
+      await dialog.getByRole('combobox', { name: 'Destination calendar' }).selectOption({ label: 'Calvora Dev' });
+      await upload.setInputFiles({ name: 'big.ics', mimeType: 'text/calendar', buffer: Buffer.alloc(256 * 1024 + 1, 65) });
+      await expect(dialog.getByRole('alert')).toContainText('256 KiB');
+      await expect(preview).toBeDisabled();
+      await upload.setInputFiles({ name: 'bad.ics', mimeType: 'text/calendar', buffer: Buffer.from([0xc3, 0x28]) });
+      await expect(dialog.getByRole('alert')).toContainText('UTF-8');
+      await expect(preview).toBeDisabled();
+      expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
+      await expect(dialog).toBeHidden();
+      await expect(drawer).toBeVisible();
+      await expect(opener).toBeVisible();
+      expect(requests).toBe(0);
+    });
 
     test('retains a rejected rename, supports cancellation and hides read-only actions', async ({ page }) => {
       let denied = 0;

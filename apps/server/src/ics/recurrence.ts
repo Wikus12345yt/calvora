@@ -5,7 +5,6 @@ import {
   formatRecurrenceKey,
   formatUtcMsInTimezone,
   icalTimeToUtcMs,
-  registerVTimezones,
 } from './timezones.js';
 
 export interface ExpandEventsParams {
@@ -94,7 +93,6 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
 
   const jcal = ICAL.parse(rawIcs);
   const vcal = new ICAL.Component(jcal);
-  registerVTimezones(vcal);
 
   const vevents = vcal.getAllSubcomponents('vevent');
   if (vevents.length === 0) return [];

@@ -270,7 +270,326 @@ const SAMPLE_EVENT_ICS = [
   'END:VCALENDAR',
 ].join('\r\n');
 
+describe('iCalendar import API', () => {
+  const task = ['BEGIN:VTODO', 'UID:packing@example.org', 'DTSTAMP:20260501T080000Z',
+    'SUMMARY:Spakować się', 'X-TEST:keep', 'END:VTODO'].join('\r\n');
+  const mixed = SAMPLE_EVENT_ICS.replace('END:VCALENDAR', `${task}\r\nEND:VCALENDAR`);
+
+  async function setup() {
+    const remote = new InMemoryCaldavServer();
+    const { app, db } = setupTestApp(remote);
+    const { cookie, body } = await connectAndGetCookie(app);
+    const calendar = body.calendars[0]!;
+    const put = vi.spyOn(remote, 'putObject');
+    const list = vi.spyOn(remote, 'listCalendars');
+    const post = (payload: object, preview = false, auth = cookie, id = calendar.id) =>
+      app.request(`/api/calendars/${id}/import${preview ? '/preview' : ''}`, {
+        method: 'POST', headers: { cookie: auth, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    async function preview(ics = mixed) {
+      const response = await post({ ics }, true);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toContain('no-store');
+      const result = await response.json() as { previewToken: string; items: unknown[] };
+      expect(result.previewToken).toBeTruthy();
+      return result;
+    }
+    return { remote, db, app, calendar, cookie, put, list, post, preview };
+  }
+
+  const validEvent = [
+    'BEGIN:VEVENT', 'UID:validation@example.org', 'DTSTAMP:20280101T080000Z',
+    'DTSTART:20280229T100000Z', 'DTEND:20280229T110000Z', 'SUMMARY:Leap day', 'END:VEVENT',
+  ].join('\r\n');
+  const wrap = (content: string) => [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Calvora//Import tests//EN',
+    content, 'END:VCALENDAR', '',
+  ].join('\r\n');
+  const withRule = (rule: string) => validEvent.replace('END:VEVENT', `RRULE:${rule}\r\nEND:VEVENT`);
+
+  it.each([
+    ['empty calendar', wrap('')],
+    ['missing calendar wrapper', validEvent],
+    ['multiple calendars', wrap(validEvent) + wrap(task)],
+    ['unterminated calendar', wrap(validEvent).replace('END:VCALENDAR', '')],
+    ['incorrect component terminator', wrap(validEvent.replace('END:VEVENT', 'END:VTODO'))],
+    ['unsupported component', wrap('BEGIN:VJOURNAL\r\nUID:journal\r\nEND:VJOURNAL')],
+    ['missing UID', wrap(validEvent.replace('UID:validation@example.org\r\n', ''))],
+    ['empty UID', wrap(validEvent.replace('validation@example.org', '   '))],
+    ['two UID properties', wrap(validEvent.replace('UID:', 'UID:other\r\nUID:'))],
+    ['missing DTSTART', wrap(validEvent.replace('DTSTART:20280229T100000Z\r\n', ''))],
+    ['invalid leap day', wrap(validEvent.replace('DTSTART:20280229', 'DTSTART:20270229'))],
+    ['nonexistent month day', wrap(validEvent.replaceAll('20280229', '20280231'))],
+    ['invalid hour', wrap(validEvent.replace('T100000Z', 'T280000Z'))],
+    ['invalid minute', wrap(validEvent.replace('T100000Z', 'T106000Z'))],
+    ['reversed duration', wrap(validEvent.replace('T110000Z', 'T090000Z'))],
+    ['conflicting duration', wrap(validEvent.replace('END:VEVENT', 'DURATION:PT1H\r\nEND:VEVENT'))],
+    ['zero interval', wrap(withRule('FREQ=DAILY;INTERVAL=0'))],
+    ['negative count', wrap(withRule('FREQ=DAILY;COUNT=-1'))],
+    ['combined count and until', wrap(withRule('FREQ=DAILY;COUNT=3;UNTIL=20280310T100000Z'))],
+    ['impossible until', wrap(withRule('FREQ=DAILY;UNTIL=20280231T100000Z'))],
+    ['duplicate master', wrap(`${validEvent}\r\n${validEvent}`)],
+    ['mixed component UID', wrap(`${validEvent}\r\n${task.replace('packing@example.org', 'validation@example.org')}`)],
+    ['orphan exception', wrap(validEvent.replace('DTSTART:', 'RECURRENCE-ID:20280229T090000Z\r\nDTSTART:'))],
+    ['invalid task date after a valid event', wrap(`${validEvent}\r\n${task.replace('END:VTODO', 'DUE:20270229T100000Z\r\nEND:VTODO')}`)],
+    ['embedded NUL', wrap(validEvent.replace('Leap day', 'Leap\u0000day'))],
+    ['oversized UTF-8 text', wrap(validEvent.replace('Leap day', 'ł'.repeat(132_000)))],
+    ['too many resources', wrap(Array.from({ length: 101 }, (_, index) =>
+      validEvent.replace('validation@example.org', `event-${index}@example.org`)).join('\r\n'))],
+  ])('rejects %s before contacting CalDAV or writing the cache', async (_label, ics) => {
+    const { db, post, put, list } = await setup();
+    const response = await post({ ics }, true);
+    expect([400, 413]).toContain(response.status);
+    expect((await response.json() as { error: { code: string } }).error.code).toBeTruthy();
+    expect(put).not.toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
+    expect(db.select().from(calendarObjects).all()).toHaveLength(0);
+  });
+
+  it('accepts a leap day, UTF-8 BOM, LF input and folded Unicode text', async () => {
+    const { preview, put } = await setup();
+    const input = '\uFEFF' + wrap(validEvent.replace('Leap day', 'Łódź — spot\r\n kanie')).replaceAll('\r\n', '\n');
+    const result = await preview(input);
+    expect(result.items).toMatchObject([{ summary: 'Łódź — spotkanie', status: 'ready' }]);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('keeps recurrence masters and exceptions in one resource, preserving alarms and custom fields', async () => {
+    const { preview, post, put } = await setup();
+    const master = withRule('FREQ=WEEKLY;COUNT=4').replace('END:VEVENT', [
+      'EXDATE:20280314T100000Z', 'X-TEST-VENDOR:keep', 'BEGIN:VALARM',
+      'ACTION:DISPLAY', 'TRIGGER:-PT15M', 'DESCRIPTION:Reminder', 'END:VALARM', 'END:VEVENT',
+    ].join('\r\n'));
+    const override = validEvent.replace('DTSTART:20280229T100000Z',
+      'RECURRENCE-ID:20280307T100000Z\r\nDTSTART:20280307T140000Z')
+      .replace('DTEND:20280229T110000Z', 'DTEND:20280307T150000Z').replace('Leap day', 'Rescheduled');
+    const ics = wrap(`${master}\r\n${override}`);
+    const { items, previewToken } = await preview(ics);
+    expect(items).toMatchObject([{ summary: 'Leap day', overrides: 1, status: 'ready' }]);
+    const result = await post({ ics, previewToken });
+    expect(await result.json()).toMatchObject({ items: [{ status: 'imported' }] });
+    expect(put).toHaveBeenCalledTimes(1);
+    const raw = put.mock.calls[0]![1];
+    expect(raw.match(/^BEGIN:VEVENT$/gm)).toHaveLength(2);
+    for (const line of ['BEGIN:VALARM', 'TRIGGER:-PT15M', 'X-TEST-VENDOR:keep',
+      'RECURRENCE-ID:20280307T100000Z', 'EXDATE:20280314T100000Z']) expect(raw).toContain(line);
+  });
+
+  it('previews locally, creates separate conditional resources, indexes them and skips a repeat import', async () => {
+    const { remote, db, put, list, post, preview } = await setup();
+    const { items, previewToken } = await preview();
+    expect(items).toMatchObject([
+      { componentType: 'VEVENT', summary: 'Initial Synced Meeting', overrides: 0, status: 'ready' },
+      { componentType: 'VTODO', summary: 'Spakować się', overrides: 0, status: 'ready' },
+    ]);
+    expect(list).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+    expect(db.select().from(calendarObjects).all()).toHaveLength(0);
+    const response = await post({ ics: mixed, previewToken });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ items: [{ status: 'imported' }, { status: 'imported' }] });
+    expect(put).toHaveBeenCalledTimes(2);
+    for (const [href, raw, options] of put.mock.calls) {
+      expect(href).toMatch(/^\/testuser\/work\/[a-f0-9-]{36}\.ics$/);
+      expect(options).toEqual({ ifNoneMatch: true });
+      expect(raw.endsWith('END:VCALENDAR\r\n')).toBe(true);
+      expect(raw.match(/^UID:/gm)).toHaveLength(1);
+    }
+    expect(put.mock.calls[0]![1]).toContain('X-EXTERNAL-TAG:from-apple-calendar');
+    expect(put.mock.calls[1]![1]).toContain('X-TEST:keep');
+    const rows = db.select().from(calendarObjects).all();
+    expect(rows.map(row => row.uid).sort()).toEqual(['packing@example.org', 'seed-ev-1']);
+    for (const row of rows) expect(remote.objects.get(row.href)).toMatchObject({ etag: row.etag, rawIcs: row.rawIcs });
+    const second = await preview();
+    expect(second.items).toMatchObject([{ status: 'duplicate' }, { status: 'duplicate' }]);
+    const again = await post({ ics: mixed, previewToken: second.previewToken });
+    expect(await again.json()).toMatchObject({ items: [{ status: 'duplicate' }, { status: 'duplicate' }] });
+    expect(put).toHaveBeenCalledTimes(2);
+  });
+
+  it('requires a valid session and binds confirmation to its file and destination', async () => {
+    const { app, post, preview, put, cookie } = await setup();
+    const other = await connectAndGetCookie(app, 'someone-else');
+    const { previewToken } = await preview();
+    for (const mode of [true, false]) {
+      const data = mode ? { ics: mixed } : { ics: mixed, previewToken };
+      expect((await post(data, mode, '')).status).toBe(401);
+      expect((await post(data, mode, other.cookie)).status).toBe(404);
+      expect((await post(data, mode, cookie, other.body.calendars[0]!.id)).status).toBe(404);
+    }
+    expect((await post({ ics: mixed })).status).toBe(400);
+    expect((await post({ ics: mixed, previewToken, overwrite: true })).status).toBe(400);
+    expect((await post({ ics: SAMPLE_EVENT_ICS, previewToken })).status).toBe(409);
+    const changed = await connectAndGetCookie(app);
+    expect((await post({ ics: mixed, previewToken }, false, changed.cookie)).status).toBe(409);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('checks live permission and component support again before any write', async () => {
+    const { remote, post, preview, put } = await setup();
+    const { previewToken } = await preview();
+    remote.calendars[0]!.readOnly = true;
+    expect((await post({ ics: mixed, previewToken })).status).toBe(403);
+    remote.calendars[0]!.readOnly = false;
+    remote.calendars[0]!.supportsVtodo = false;
+    expect((await post({ ics: mixed, previewToken })).status).toBe(409);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('does not duplicate a UID added upstream under an unrelated href after preview', async () => {
+    const { remote, post, preview, put } = await setup();
+    const { previewToken } = await preview();
+    const href = '/testuser/work/phone.ics';
+    const original = SAMPLE_EVENT_ICS.replace('Initial Synced Meeting', 'Edited on phone');
+    remote.seedObject(href, original);
+    const saved = await post({ ics: mixed, previewToken });
+    expect(await saved.json()).toMatchObject({ items: [{ status: 'duplicate' }, { status: 'imported' }] });
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(remote.objects.get(href)?.rawIcs).toBe(original);
+  });
+
+  it('does not retry or continue after a successful create with a failed readback', async () => {
+    const { remote, db, post, preview, put } = await setup();
+    const { previewToken } = await preview();
+    vi.spyOn(remote, 'getObject').mockRejectedValueOnce(new CaldavError('Readback unavailable', 502));
+    const result = await post({ ics: mixed, previewToken });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ items: [
+      { uid: 'seed-ev-1', status: 'unconfirmed' },
+      { uid: 'packing@example.org', status: 'skipped' },
+    ] });
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(remote.objects.size).toBe(1);
+    expect(db.select().from(calendarObjects).all()).toHaveLength(0);
+    // Retry only after explicit user confirmation: upstream discovery finds the earlier write.
+    const next = await preview();
+    const retry = await post({ ics: mixed, previewToken: next.previewToken });
+    expect(await retry.json()).toMatchObject({ items: [{ status: 'duplicate' }, { status: 'imported' }] });
+    expect(remote.objects.size).toBe(2);
+    expect(put).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails closed when the server does not return all resources for duplicate checking', async () => {
+    const { remote, post, preview, put } = await setup();
+    const { previewToken } = await preview();
+    remote.seedObject('/testuser/work/phone.ics', SAMPLE_EVENT_ICS);
+    vi.spyOn(remote, 'multigetObjects').mockResolvedValueOnce([]);
+    const result = await post({ ics: mixed, previewToken });
+    expect(result.status).toBe(502);
+    expect(put).not.toHaveBeenCalled();
+    expect(remote.objects.size).toBe(1);
+  });
+
+  it('keeps a previewed duplicate skipped even if it is deleted before confirmation', async () => {
+    const { remote, db, post, preview, put } = await setup();
+    const initial = await preview(SAMPLE_EVENT_ICS);
+    expect((await post({ ics: SAMPLE_EVENT_ICS, previewToken: initial.previewToken })).status).toBe(200);
+    const review = await preview();
+    expect(review.items).toMatchObject([{ status: 'duplicate' }, { status: 'ready' }]);
+    const saved = db.select().from(calendarObjects).get()!;
+    remote.objects.delete(saved.href);
+    db.delete(calendarObjects).where(eq(calendarObjects.id, saved.id)).run();
+    const result = await post({ ics: mixed, previewToken: review.previewToken });
+    expect(await result.json()).toMatchObject({ items: [{ status: 'duplicate' }, { status: 'imported' }] });
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(remote.objects.size).toBe(1);
+    expect(db.select().from(calendarObjects).all().map(row => row.uid)).toEqual(['packing@example.org']);
+  });
+
+  it('rejects expired previews without contacting CalDAV', async () => {
+    const { post, preview, put, list } = await setup();
+    const { previewToken } = await preview();
+    const originalNow = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(originalNow + 11 * 60_000);
+    try {
+      const result = await post({ ics: mixed, previewToken });
+      expect(result.status).toBe(409);
+      expect(await result.json()).toMatchObject({ error: { code: 'IMPORT_PREVIEW_STALE' } });
+      expect(put).not.toHaveBeenCalled();
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each(['events', 'todos'] as const)('can edit and delete imported %s with literal percent escapes in the UID', async kind => {
+    const { app, db, calendar, cookie, post, preview, remote } = await setup();
+    const uid = `Łódź/100%25-${kind}%2Fexternal@example.org`;
+    const ics = kind === 'events'
+      ? wrap(validEvent.replace('validation@example.org', uid))
+      : wrap(task.replace('packing@example.org', uid));
+    const { previewToken } = await preview(ics);
+    expect(await (await post({ ics, previewToken })).json()).toMatchObject({ items: [{ uid, status: 'imported' }] });
+    const row = db.select().from(calendarObjects).get()!;
+    const path = `/api/${kind}/${encodeURIComponent(uid)}`;
+    const headers = { cookie, 'Content-Type': 'application/json' };
+    const updated = await app.request(path, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ calendarId: calendar.id, etag: row.etag, summary: 'Updated after import' }),
+    });
+    expect(updated.status).toBe(200);
+    const edited = db.select().from(calendarObjects).get()!;
+    expect(edited.uid).toBe(uid);
+    expect(edited.href).toBe(row.href);
+    expect(remote.objects.get(row.href)?.rawIcs).toContain('SUMMARY:Updated after import');
+    const params = new URLSearchParams({ calendarId: calendar.id, etag: edited.etag! });
+    const deleted = await app.request(`${path}?${params}`, { method: 'DELETE', headers });
+    expect(deleted.status).toBe(200);
+    expect(remote.objects.size).toBe(0);
+    expect(db.select().from(calendarObjects).all()).toHaveLength(0);
+  });
+
+  it('time-blocks an imported task without decoding its UID twice', async () => {
+    const { app, calendar, cookie, post, preview } = await setup();
+    const uid = 'Łódź/100%-task%2Fexternal@example.org';
+    const ics = wrap(task.replace('packing@example.org', uid));
+    const { previewToken } = await preview(ics);
+    expect(await (await post({ ics, previewToken })).json()).toMatchObject({ items: [{ uid, status: 'imported' }] });
+    const result = await app.request(`/api/todos/${encodeURIComponent(uid)}/time-block`, {
+      method: 'POST', headers: { cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sourceCalendarId: calendar.id, targetCalendarId: calendar.id,
+        start: '2028-04-20T09:00:00Z', end: '2028-04-20T09:30:00Z', timezone: 'UTC',
+      }),
+    });
+    expect(result.status).toBe(201);
+    expect(await result.json()).toMatchObject({ occurrence: { linkedTodoUid: uid, summary: 'Spakować się' } });
+  });
+
+  it('keeps confirmed writes and reports a later precondition failure without forcing an overwrite', async () => {
+    const { remote, db, post, preview, put } = await setup();
+    const { previewToken } = await preview();
+    const original = put.getMockImplementation()!;
+    put.mockImplementationOnce(original).mockRejectedValueOnce(new CaldavPreconditionError('/private', null));
+    const result = await post({ ics: mixed, previewToken });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ items: [{ status: 'imported' }, { status: 'failed' }] });
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(remote.objects.size).toBe(1);
+    expect(db.select().from(calendarObjects).all().map(row => row.uid)).toEqual(['seed-ev-1']);
+  });
+});
+
 describe('CalDAV Sync Engine, ETag 412 Conflict Handling & REST API', () => {
+  it('returns calendars in the same order after login and reload', async () => {
+    const mock = new InMemoryCaldavServer();
+    const base = mock.calendars[0]!;
+    mock.calendars = [
+      { ...base, href: '/testuser/z/', displayName: 'Work' },
+      { ...base, href: '/testuser/b/', displayName: 'Shared' },
+      { ...base, href: '/testuser/a/', displayName: 'Shared' },
+    ];
+    const { app } = setupTestApp(mock);
+    const { cookie, body } = await connectAndGetCookie(app);
+    const expected = ['/testuser/a/', '/testuser/b/', '/testuser/z/'];
+    expect(body.calendars.map(calendar => calendar.href)).toEqual(expected);
+    const response = await app.request('/api/calendars', { headers: { cookie } });
+    expect(response.status).toBe(200);
+    const reloaded = await response.json() as { calendars: Array<{ href: string }> };
+    expect(reloaded.calendars.map(calendar => calendar.href)).toEqual(expected);
+  });
+
   it('rejects unauthenticated, malformed and cross-account calendar writes before contacting DAV', async () => {
     const mock = new InMemoryCaldavServer();
     const { app } = setupTestApp(mock);

@@ -12,6 +12,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Download a saved event, a full recurring series or a calendar of events and tasks as `.ics`. Calendar exports preserve component properties, alarms and recurrence exceptions, deduplicate identical timezone definitions, and reject unresolved conflicts and incompatible timezone definitions.
 - Validate names on the client and server, check individual WebDAV property statuses, and retain drafts when the server refuses a change.
 - Serialize calendar creation and renaming with account discovery to prevent stale synchronization results from undoing confirmed changes.
+- Preview and import `.ics` events, recurring series and tasks into a writable calendar. Existing UIDs are skipped. The result distinguishes confirmed, rejected, unconfirmed and unsent items.
+
+### Fixed
+- Preserve literal percent escapes in event and task UIDs when editing, deleting or scheduling them.
+- Resolve custom timezone definitions within each calendar resource instead of sharing definitions between accounts.
+- Keep the same calendar order after login and reload, so the default destination for new events and tasks does not change.
+- Edit only the selected task when tasks in different calendars share a UID.
 
 ## [0.2.0] - 2027-01-01
 

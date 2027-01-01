@@ -4,7 +4,6 @@ import {
   extractPropTimezone,
   formatRecurrenceKey,
   icalTimeToUtcMs,
-  registerVTimezones,
 } from './timezones.js';
 
 export interface ParsedEventComponent {
@@ -267,7 +266,6 @@ function parseVTodo(vtodo: ICAL.Component, calendarTz: string): ParsedTodoCompon
 export function parseCalendarObject(rawIcs: string, calendarTz = 'UTC'): ParsedCalendarObject {
   const jcal = ICAL.parse(rawIcs);
   const vcalendar = new ICAL.Component(jcal);
-  registerVTimezones(vcalendar);
 
   const vevents = vcalendar.getAllSubcomponents('vevent');
   if (vevents.length > 0) {

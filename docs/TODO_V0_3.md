@@ -51,14 +51,25 @@ Both endpoints read the authenticated account's local cache. They never perform 
 
 ## 3. iCalendar import
 
-- [ ] Provide an explicit destination selector limited to writable calendars.
-- [ ] Validate file size, calendar structure, component types, dates, recurrence groups and UIDs before writing anything.
-- [ ] Preview the proposed changes without making remote writes. Distinguish events, tasks, recurrence overrides and duplicates.
-- [ ] Keep recurrence masters and exceptions together. Preserve timezone definitions, alarms and custom fields.
-- [ ] Skip duplicate UIDs by default and never overwrite an existing CalDAV object silently.
-- [ ] Revalidate the destination and file on confirmation. Generate safe resource URLs independently of imported UIDs and use conditional creates.
-- [ ] Report partial failures accurately and refresh local data after confirmed writes.
-- [ ] Cover malformed files, permission changes, account isolation, duplicate handling and real server round trips.
+- [x] Provide an explicit destination selector limited to writable calendars.
+- [x] Validate file size, calendar structure, component types, dates, recurrence groups and UIDs before writing anything.
+- [x] Preview the proposed changes without making remote writes. Distinguish events, tasks, recurrence overrides and duplicates.
+- [x] Keep recurrence masters and exceptions together. Preserve timezone definitions, alarms and custom fields.
+- [x] Skip duplicate UIDs by default and never overwrite an existing CalDAV object silently.
+- [x] Revalidate the destination and file on confirmation. Generate safe resource URLs independently of imported UIDs and use conditional creates.
+- [x] Report partial failures accurately and refresh local data after confirmed writes.
+- [x] Cover malformed files, permission changes, account isolation, duplicate handling and real server round trips.
+
+**Verified locally in Docker:** 180 server unit tests, 51 web unit tests, 8 live integration tests and 13 Chromium E2E tests passed (252 total). The monorepo typecheck and production build passed. The production dependency audit reported no known vulnerabilities.
+
+### Import API
+
+| Method and path | Request | Success |
+| --- | --- | --- |
+| `POST /api/calendars/:id/import/preview` | `{ ics }` | `200 { previewToken, items }` without CalDAV writes |
+| `POST /api/calendars/:id/import` | `{ ics, previewToken }` | `200 { items }` with a status for each item |
+
+A `200` confirmation can contain partial results. Check every item status: `imported`, `duplicate`, `failed`, `unconfirmed` or `skipped`. Files are limited to 256 KiB and 100 distinct UIDs.
 
 ## 4. Remaining features, subject to verification before release
 - [ ] Edit `VALARM` reminders and offer opt-in browser notifications with clear delivery limits.

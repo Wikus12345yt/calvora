@@ -70,13 +70,13 @@ export function TodoSidebar({
   const [newSummary, setNewSummary] = useState('');
   const [selectedCalId, setSelectedCalId] = useState('');
   const [newEstimate, setNewEstimate] = useState(30);
-  const [editingUid, setEditingUid] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [editSummary, setEditSummary] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editDueDate, setEditDueDate] = useState('');
   const [editEstimate, setEditEstimate] = useState(30);
 
-  const activeCalendarId = selectedCalId || todoCalendars[0]?.id || '';
+  const activeCalendarId = (todoCalendars.find((c) => c.id === selectedCalId) ?? todoCalendars[0])?.id ?? '';
 
   const filteredTodos = useMemo(() => {
     return todos
@@ -141,7 +141,7 @@ export function TodoSidebar({
   };
 
   const startEditing = (todo: TodoDto) => {
-    setEditingUid(todo.uid);
+    setEditingId(todo.id);
     setEditSummary(todo.summary);
     setEditDescription(todo.description ?? '');
     setEditDueDate(formatDueDate(todo.dueAtUtc, timezone) ?? '');
@@ -159,7 +159,7 @@ export function TodoSidebar({
       due: editDueDate ? dateKeyToStartOfDayIso(editDueDate, timezone) : null,
       estimatedMinutes: Math.max(5, Math.min(1440, editEstimate)),
     });
-    setEditingUid(null);
+    setEditingId(null);
   };
 
   return (
@@ -213,6 +213,7 @@ export function TodoSidebar({
           <div className='flex items-center gap-2 text-xs'>
             {todoCalendars.length > 1 && (
               <select
+                aria-label='Task calendar'
                 value={activeCalendarId}
                 onChange={(e) => setSelectedCalId(e.target.value)}
                 className='flex-1 min-w-0 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 text-[11px] text-slate-700'
@@ -263,7 +264,7 @@ export function TodoSidebar({
             const isDone = todo.status === 'COMPLETED';
             const isReadOnly = Boolean(cal?.readOnly);
             const dueLabel = formatDueDate(todo.dueAtUtc, timezone);
-            const isEditing = editingUid === todo.uid;
+            const isEditing = editingId === todo.id;
             const isPending = todo.syncStatus.startsWith('pending_');
             const canSchedule = Boolean(cal) && !isReadOnly && !isDone &&
               todo.status !== 'CANCELLED' && todo.syncStatus === 'synced';
@@ -311,7 +312,7 @@ export function TodoSidebar({
                   <div className='flex justify-end gap-1.5'>
                     <button
                       type='button'
-                      onClick={() => setEditingUid(null)}
+                      onClick={() => setEditingId(null)}
                       className='px-2 py-1 rounded text-[11px] text-slate-600 hover:bg-slate-100 inline-flex items-center gap-1'
                     >
                       <X className='w-3 h-3' />

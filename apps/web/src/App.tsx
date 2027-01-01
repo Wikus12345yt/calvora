@@ -36,6 +36,7 @@ import { ConflictModal } from './components/conflicts/ConflictModal';
 import { EventModal, type EventModalDraft } from './components/event-modal/EventModal';
 import { CalendarSidebar } from './components/layout/CalendarSidebar';
 import { CalendarNameDialog, type CalendarNameTarget } from './components/layout/CalendarNameDialog';
+import { IcsImportDialog } from './components/layout/IcsImportDialog';
 import { SidePanel, useDockedPanels } from './components/layout/SidePanel';
 import { TopBar } from './components/layout/TopBar';
 import { SearchModal } from './components/search/SearchModal';
@@ -135,6 +136,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [calendarNameTarget, setCalendarNameTarget] = useState<CalendarNameTarget | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState<SearchResult | null>(null);
   const clearSearchTarget = useCallback(() => setSearchTarget(null), []);
   useEffect(() => {
@@ -155,6 +157,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
 
   const calendarsQuery = useCalendarsQuery();
   const calendars = calendarsQuery.data?.calendars ?? [];
+  const importTargets = calendars.filter(cal => !cal.readOnly && (cal.supportsVevent || cal.supportsVtodo));
 
   const calendarsById = useMemo(
     () => new Map(calendars.map((c) => [c.id, c])),
@@ -509,7 +512,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   );
 
   useKeyboardShortcuts({
-    enabled: !modalState.open && !conflictsOpen && !drawer && !searchOpen && !calendarNameTarget,
+    enabled: !modalState.open && !conflictsOpen && !drawer && !searchOpen && !calendarNameTarget && !importOpen,
     onSearch: () => setSearchOpen(true),
     onNewEvent: () => openNewEventModal(),
     onToday: () => handleNavigate('today'),
@@ -574,6 +577,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           <CalendarSidebar
             calendars={calendars}
             onEditName={setCalendarNameTarget}
+            onImport={importTargets.length ? () => setImportOpen(true) : null}
             anchorDateKey={anchorDateKey}
             todayDateKey={todayDateKey}
             onSelectDate={(dateKey) => {
@@ -640,6 +644,11 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           />
         </SidePanel>
       </div>
+
+      {importOpen && (
+        <IcsImportDialog calendars={importTargets} sessionId={sessionData.session.id}
+          onClose={() => setImportOpen(false)} />
+      )}
 
       {calendarNameTarget && (
         <CalendarNameDialog target={calendarNameTarget} calendars={calendars}
