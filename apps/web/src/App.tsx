@@ -44,7 +44,7 @@ import { TodoSidebar } from './components/todos/TodoSidebar';
 import { useAutoSync } from './hooks/useAutoSync';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useReminderNotifications } from './hooks/useReminderNotifications';
-import type { ComputedTimeRange, DraggedTodoPayload } from './lib/dnd';
+import type { ComputedTimeRange, DraggedTodoPayload, EventTimes } from './lib/dnd';
 import { useDisplayPreferences } from './lib/preferences';
 import {
   addDaysToDateKey,
@@ -433,7 +433,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     [deleteTodoMutation, showNotice],
   );
 
-  const handleChangeEventTime = (event: EventOccurrenceDto, range: ComputedTimeRange) => {
+  const handleChangeEventTime = (event: EventOccurrenceDto, range: EventTimes) => {
     if (event.isRecurring && !event.recurrenceId) return;
     updateEventMutation.mutate({
       uid: event.uid,
@@ -605,6 +605,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         <main className='flex-1 flex flex-col min-w-0 min-h-0 bg-white'>
           {view === 'month' ? (
             <MonthGridView
+              onChangeEventTime={handleChangeEventTime}
               days={viewRange.visibleDays}
               anchorDateKey={anchorDateKey}
               todayDateKey={todayDateKey}

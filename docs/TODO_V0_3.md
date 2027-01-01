@@ -76,7 +76,7 @@ A `200` confirmation can contain partial results. Check every item status: `impo
 - [x] Offer opt-in browser notifications with clear delivery limits.
 - [x] Add week-start and 12/24-hour preferences.
 - [ ] Add an English/Polish language preference.
-- [ ] Move events in Month view while preserving duration, recurrence scope and local time across DST boundaries.
+- [x] Move events in Month view while preserving duration, recurrence scope and local time across DST boundaries.
 - [ ] Add a PWA manifest and app icons without caching private calendar responses.
 
 ## Release gates

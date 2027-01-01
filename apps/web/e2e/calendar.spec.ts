@@ -317,6 +317,68 @@ test.describe('calendar editors', () => {
     await expect(shown).toHaveCount(0);
   });
 
+  test('moves events in Month view, keeping local time and the rest of a series', async ({ page }) => {
+    await page.setViewportSize({ width: 1360, height: 850 });
+    await page.clock.setFixedTime(new Date('2026-10-14T10:00:00+02:00'));
+    await page.goto('/');
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+    const { calendars } = await (await page.request.get('/api/calendars')).json() as {
+      calendars: Array<{ id: string; displayName: string }>;
+    };
+    const calendarId = calendars.find(c => c.displayName === 'Calvora Dev')!.id;
+    const id = crypto.randomUUID().slice(0, 6);
+    const uids: string[] = [];
+    const create = async (data: object) => {
+      const response = await page.request.post('/api/events', { data: { calendarId, timezone: 'Europe/Warsaw', ...data } });
+      expect(response.status()).toBe(201);
+      uids.push((await response.json()).event.uid);
+    };
+    const view = (name: string) => page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name });
+    const on = (day: string, text: string) =>
+      page.locator(`[data-month-date="2026-10-${day}"]`).getByRole('button').filter({ hasText: text });
+    const drag = async (text: string, from: string, to: string) => {
+      const source = await on(from, text).boundingBox();
+      const target = await page.locator(`[data-month-date="2026-10-${to}"]`).boundingBox();
+      if (!source || !target) throw new Error('Missing month cell');
+      await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 6 });
+    };
+    const series = `Series ${id}`;
+    const trip = `Trip ${id}`;
+    try {
+      await create({ summary: series, start: '2026-10-13T08:00:00.000Z', end: '2026-10-13T09:30:00.000Z', rrule: 'FREQ=WEEKLY;COUNT=2' });
+      await create({ summary: trip, start: '2026-10-21T00:00:00.000Z', end: '2026-10-23T00:00:00.000Z', isAllDay: true });
+      await page.reload();
+      await write(page, 'PATCH', 'auth/preferences', () => view('Month').click());
+      await expect(on('20', series)).toHaveAttribute('title', /^10:00 /);
+
+      await drag(series, '20', '27');
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      await expect(on('20', series)).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      // Clocks go back on 25 October; the event must stay at 10:00.
+      await drag(series, '20', '27');
+      await write(page, 'PATCH', 'events/', () => page.mouse.up());
+      await drag(trip, '22', '29');
+      await write(page, 'PATCH', 'events/', () => page.mouse.up());
+      await page.reload();
+      await expect(on('27', series)).toHaveAttribute('title', /^10:00 /);
+      await expect(on('13', series)).toHaveAttribute('title', /^10:00 /);
+      await expect(on('20', series)).toHaveCount(0);
+      for (const day of ['28', '29']) await expect(on(day, trip)).toBeVisible();
+      for (const day of ['21', '22', '27', '30']) await expect(on(day, trip)).toHaveCount(0);
+    } finally {
+      for (const uid of uids) {
+        await page.request.delete(`/api/events/${encodeURIComponent(uid)}`, { params: { calendarId } });
+      }
+      // Other tests share this session and expect the week view.
+      await write(page, 'PATCH', 'auth/preferences', () => view('Week').click());
+    }
+  });
+
   test('creates and renames a real calendar, preserving its draft across background sync', async ({ page }) => {
     await page.clock.install();
     await page.goto('/');
