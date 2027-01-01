@@ -71,13 +71,16 @@ Both endpoints read the authenticated account's local cache. They never perform 
 
 A `200` confirmation can contain partial results. Check every item status: `imported`, `duplicate`, `failed`, `unconfirmed` or `skipped`. Files are limited to 256 KiB and 100 distinct UIDs.
 
-## 4. Remaining features, subject to verification before release
+## 4. Reminders, preferences, Month view and installation
+
 - [x] Edit `VALARM` display reminders on events and preserve alarms the editor does not support.
 - [x] Offer opt-in browser notifications with clear delivery limits.
 - [x] Add week-start and 12/24-hour preferences.
-- [ ] Add an English/Polish language preference.
+- [x] Add an English/Polish language preference.
 - [x] Move events in Month view while preserving duration, recurrence scope and local time across DST boundaries.
 - [x] Add a PWA manifest and app icons without caching private calendar responses.
+
+**Verified locally in Docker:** 194 server unit tests, 99 web unit tests, 8 live integration tests and 20 Chromium E2E tests passed (321 total). The monorepo typecheck and production build passed. The production dependency audit reported no known vulnerabilities.
 
 ## Release gates
 
