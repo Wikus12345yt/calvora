@@ -77,7 +77,7 @@ A `200` confirmation can contain partial results. Check every item status: `impo
 - [x] Add week-start and 12/24-hour preferences.
 - [ ] Add an English/Polish language preference.
 - [x] Move events in Month view while preserving duration, recurrence scope and local time across DST boundaries.
-- [ ] Add a PWA manifest and app icons without caching private calendar responses.
+- [x] Add a PWA manifest and app icons without caching private calendar responses.
 
 ## Release gates
 

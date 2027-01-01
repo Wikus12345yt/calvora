@@ -890,3 +890,26 @@ test.describe('compact layout', () => {
     });
   }
 });
+
+test('offers an installable app without a service worker', async ({ page }) => {
+  await page.goto('/');
+  const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+  const response = await page.request.get(href!);
+  expect(response.status()).toBe(200);
+  const manifest = JSON.parse(await response.text()) as {
+    start_url: string; display: string; icons: Array<{ src: string; sizes: string }>;
+  };
+  expect(manifest).toMatchObject({ start_url: '/', display: 'standalone' });
+  const touchIcon = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  for (const icon of [...manifest.icons, { src: touchIcon!, sizes: '180x180' }]) {
+    const size = await page.evaluate(async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return `${image.naturalWidth}x${image.naturalHeight}`;
+    }, icon.src);
+    expect(size).toBe(icon.sizes);
+  }
+  // Private calendar responses must not be stored for offline use.
+  expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+});
