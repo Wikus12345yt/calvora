@@ -45,6 +45,7 @@ import { useAutoSync } from './hooks/useAutoSync';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useReminderNotifications } from './hooks/useReminderNotifications';
 import type { ComputedTimeRange, DraggedTodoPayload } from './lib/dnd';
+import { useDisplayPreferences } from './lib/preferences';
 import {
   addDaysToDateKey,
   addMonthsToDateKey,
@@ -126,6 +127,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   const timezone = sessionData.session.userTimezone || detectBrowserTimezone();
   const [view, setView] = useState<CalendarView>(sessionData.session.defaultView);
   const [anchorDateKey, setAnchorDateKey] = useState(() => getTodayDateKey(timezone));
+  const { weekStart } = useDisplayPreferences();
   const docked = useDockedPanels();
   const [showTasks, setShowTasks] = useState(true);
   const [drawer, setDrawer] = useState<'calendars' | 'tasks' | null>(null);
@@ -152,8 +154,8 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
 
   const todayDateKey = getTodayDateKey(timezone);
   const viewRange = useMemo(
-    () => getViewRange(view, anchorDateKey, timezone),
-    [view, anchorDateKey, timezone],
+    () => getViewRange(view, anchorDateKey, timezone, weekStart),
+    [view, anchorDateKey, timezone, weekStart],
   );
 
   const calendarsQuery = useCalendarsQuery();

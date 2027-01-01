@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useEventsQuery } from '../api/queries';
 import { findDueReminders } from '../lib/notifications';
+import { useDisplayPreferences } from '../lib/preferences';
 
 const CHECK_MS = 15_000;
 const HOUR_MS = 3_600_000;
@@ -40,6 +41,7 @@ export function useReminderNotifications(
   calendarIds: string[],
   onError: (message: string) => void,
 ): ReminderNotifications {
+  const { timeFormat } = useDisplayPreferences();
   const key = `calvora-notifications:${accountId}`;
   const supported = isSupported();
   const [wanted, setWanted] = useState(() => readPreference(key));
@@ -54,8 +56,8 @@ export function useReminderNotifications(
     enabled ? calendarIds : [],
   );
   const occurrences = calendarIds.length > 0 ? query.data?.occurrences : undefined;
-  const latest = useRef({ occurrences, timezone, onError });
-  latest.current = { occurrences, timezone, onError };
+  const latest = useRef({ occurrences, timezone, timeFormat, onError });
+  latest.current = { occurrences, timezone, timeFormat, onError };
 
   useEffect(() => {
     if (!enabled) return;
@@ -71,6 +73,7 @@ export function useReminderNotifications(
         const when = new Intl.DateTimeFormat(undefined, {
           dateStyle: 'medium',
           ...(occurrence.isAllDay ? {} : { timeStyle: 'short' as const }),
+          ...(occurrence.isAllDay ? {} : { hour12: current.timeFormat === '12h' }),
           timeZone: current.timezone,
         }).format(startMs);
         try {

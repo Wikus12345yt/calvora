@@ -1,14 +1,15 @@
 import { useMemo } from 'react';
 import type { CalendarDto, EventOccurrenceDto } from '@calvora/shared';
 import { Repeat } from 'lucide-react';
+import { useDisplayPreferences } from '../../lib/preferences';
 import {
+  formatShortDayLabel,
   formatTimeInTimezone,
   getDayBoundsUtcMs,
   parseDateKey,
   zonedDateTimeToUtcMs,
 } from '../../lib/datetime';
 
-const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MAX_VISIBLE_PER_DAY = 3;
 
 interface MonthGridViewProps {
@@ -34,6 +35,7 @@ export function MonthGridView({
   onSelectDay,
   onCreateAtSlot,
 }: MonthGridViewProps) {
+  const { timeFormat } = useDisplayPreferences();
   const anchorMonth = parseDateKey(anchorDateKey).month;
 
   const cells = useMemo(() => {
@@ -66,7 +68,7 @@ export function MonthGridView({
   return (
     <div className='flex-1 flex flex-col min-h-0 bg-white'>
       <div className='grid grid-cols-7 border-b border-slate-200 bg-slate-50/70 shrink-0'>
-        {WEEKDAY_HEADERS.map((label) => (
+        {days.slice(0, 7).map((dateKey) => formatShortDayLabel(dateKey).weekday).map((label) => (
           <div
             key={label}
             className='py-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 text-center border-r border-slate-100 last:border-r-0'
@@ -134,7 +136,7 @@ export function MonthGridView({
                     );
                   }
 
-                  const startTime = formatTimeInTimezone(ev.startUtcMs, timezone);
+                  const startTime = formatTimeInTimezone(ev.startUtcMs, timezone, timeFormat);
                   return (
                     <button
                       key={ev.id}

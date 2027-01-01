@@ -251,6 +251,34 @@ test.describe('calendar editors', () => {
     await expect(page.getByText(event, { exact: true })).toHaveCount(0);
   });
 
+  test('applies week start and 12-hour time at once and keeps them after a reload', async ({ page }) => {
+    await page.setViewportSize({ width: 1360, height: 850 });
+    await page.goto('/');
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+    const weekStart = page.getByLabel('Week starts on');
+    const timeFormat = page.getByLabel('Time format');
+    const firstWeekday = async () => {
+      const date = await page.locator('[data-grid-date]').first().getAttribute('data-grid-date');
+      return new Date(`${date}T12:00:00Z`).getUTCDay();
+    };
+    await expect(weekStart).toHaveValue('0');
+    await expect(timeFormat).toHaveValue('24h');
+    await expect.poll(firstWeekday).toBe(1);
+    await expect(page.getByText('15:00', { exact: true })).toBeVisible();
+
+    await weekStart.selectOption({ label: 'Sunday' });
+    await timeFormat.selectOption({ label: '12-hour' });
+    await expect.poll(firstWeekday).toBe(0);
+    await expect(page.getByText('3 PM', { exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+    await expect(weekStart).toHaveValue('6');
+    await expect(timeFormat).toHaveValue('12h');
+    await expect.poll(firstWeekday).toBe(0);
+    await expect(page.getByText('3 PM', { exact: true })).toBeVisible();
+  });
+
   test('creates and renames a real calendar, preserving its draft across background sync', async ({ page }) => {
     await page.clock.install();
     await page.goto('/');

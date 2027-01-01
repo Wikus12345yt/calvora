@@ -3,6 +3,7 @@ import {
   AlertTriangle, ChevronLeft, ChevronRight, LogOut, PanelLeft, PanelRight, Plus, RefreshCw, Search,
 } from 'lucide-react';
 import { formatHeaderRangeLabel, formatRelativeSyncTime, getTimezoneOptions } from '../../lib/datetime';
+import { useDisplayPreferences } from '../../lib/preferences';
 import { ThemeToggle } from './ThemeToggle';
 
 interface TopBarProps {
@@ -38,7 +39,8 @@ export function TopBar({
   onNavigate, onChangeView, onChangeTimezone, onSearch, onSync, onNewEvent, onOpenConflicts,
   onOpenCalendars, onToggleTodoPanel, onLogout,
 }: TopBarProps) {
-  const rangeLabel = formatHeaderRangeLabel(view, anchorDateKey, timezone);
+  const { weekStart } = useDisplayPreferences();
+  const rangeLabel = formatHeaderRangeLabel(view, anchorDateKey, timezone, weekStart);
   const syncLabel = isSyncing ? 'Syncing…' : formatRelativeSyncTime(account.lastSyncAt);
   const taskLabel = todoPanelOpen ? 'Hide tasks sidebar' : 'Show tasks sidebar';
 

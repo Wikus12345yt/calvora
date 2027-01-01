@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Preview and import `.ics` events, recurring series and tasks into a writable calendar. Existing UIDs are skipped. The result distinguishes confirmed, rejected, unconfirmed and unsent items.
 - Add and remove event reminders, for one occurrence or a whole series. Alarms that Calvora cannot edit, such as email, audio and repeating alarms, stay unchanged in the calendar file.
 - Opt in to browser notifications for event reminders. They are off by default, apply to visible calendars in the current browser, need HTTPS (or localhost) and work only while Calvora is open.
+- Choose Monday, Saturday or Sunday as the first day of the week, and 12-hour or 24-hour time. Both settings are saved in the current browser. Date and time inputs in the event editor still follow the browser language.
 
 ### Fixed
 - Preserve literal percent escapes in event and task UIDs when editing, deleting or scheduling them.

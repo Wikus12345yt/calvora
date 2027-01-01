@@ -4,7 +4,8 @@ import type { SearchResult } from '@calvora/shared';
 import { CalendarDays, CheckSquare, Search, X } from 'lucide-react';
 import { searchCalendar } from '../../api/client';
 import { queryKeys } from '../../api/queries';
-import { formatTimeInTimezone, getTodayDateKey } from '../../lib/datetime';
+import { formatTimeInTimezone, getTodayDateKey, type TimeFormat } from '../../lib/datetime';
+import { useDisplayPreferences } from '../../lib/preferences';
 
 interface SearchModalProps {
   sessionId: string;
@@ -13,13 +14,14 @@ interface SearchModalProps {
   onSelect: (result: SearchResult) => void;
 }
 
-function resultDate(result: SearchResult, timezone: string) {
+function resultDate(result: SearchResult, timezone: string, timeFormat: TimeFormat) {
   if (result.atUtcMs === null) return '';
   const day = getTodayDateKey(result.isAllDay ? 'UTC' : timezone, result.atUtcMs);
-  return result.isAllDay ? day : `${day} · ${formatTimeInTimezone(result.atUtcMs, timezone)}`;
+  return result.isAllDay ? day : `${day} · ${formatTimeInTimezone(result.atUtcMs, timezone, timeFormat)}`;
 }
 
 export function SearchModal({ sessionId, timezone, onClose, onSelect }: SearchModalProps) {
+  const { timeFormat } = useDisplayPreferences();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const activeOption = useRef<HTMLLIElement>(null);
@@ -98,7 +100,7 @@ export function SearchModal({ sessionId, timezone, onClose, onSelect }: SearchMo
           {results.map((result, index) => {
             const event = result.componentType === 'VEVENT';
             const Icon = event ? CalendarDays : CheckSquare;
-            const date = resultDate(result, timezone);
+            const date = resultDate(result, timezone, timeFormat);
             return (
               <li key={`${result.componentType}:${result.id}`} id={`search-result-${index}`}
                 role='option' aria-selected={active === index} ref={active === index ? activeOption : undefined}

@@ -8,6 +8,9 @@ export interface ZonedDateParts {
   weekday: number; // 0=Mon .. 6=Sun
 }
 
+export type WeekStart = 0 | 5 | 6; // Monday, Saturday or Sunday, numbered like ZonedDateParts.weekday
+export type TimeFormat = '24h' | '12h';
+
 export const COMMON_TIMEZONES: readonly string[] = [
   'UTC',
   'Europe/Warsaw',
@@ -198,22 +201,26 @@ export function getWeekdayForDateKey(dateKey: string): number {
   return (jsDay + 6) % 7;
 }
 
-export function getStartOfWeekDateKey(dateKey: string): string {
-  return addDaysToDateKey(dateKey, -getWeekdayForDateKey(dateKey));
+function daysSinceWeekStart(dateKey: string, weekStart: WeekStart): number {
+  return (getWeekdayForDateKey(dateKey) - weekStart + 7) % 7;
 }
 
-export function getWeekDateKeys(anchorDateKey: string): string[] {
-  const monday = getStartOfWeekDateKey(anchorDateKey);
-  return Array.from({ length: 7 }, (_, i) => addDaysToDateKey(monday, i));
+export function getStartOfWeekDateKey(dateKey: string, weekStart: WeekStart = 0): string {
+  return addDaysToDateKey(dateKey, -daysSinceWeekStart(dateKey, weekStart));
 }
 
-export function getMonthGridDateKeys(anchorDateKey: string): string[] {
+export function getWeekDateKeys(anchorDateKey: string, weekStart: WeekStart = 0): string[] {
+  const firstDay = getStartOfWeekDateKey(anchorDateKey, weekStart);
+  return Array.from({ length: 7 }, (_, i) => addDaysToDateKey(firstDay, i));
+}
+
+export function getMonthGridDateKeys(anchorDateKey: string, weekStart: WeekStart = 0): string[] {
   const { year, month } = parseDateKey(anchorDateKey);
   const firstOfMonth = formatDateKey(year, month, 1);
-  const gridStart = getStartOfWeekDateKey(firstOfMonth);
+  const gridStart = getStartOfWeekDateKey(firstOfMonth, weekStart);
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const firstWeekday = getWeekdayForDateKey(firstOfMonth);
-  const totalCells = firstWeekday + daysInMonth > 35 ? 42 : 35;
+  const leadingDays = daysSinceWeekStart(firstOfMonth, weekStart);
+  const totalCells = leadingDays + daysInMonth > 35 ? 42 : 35;
   return Array.from({ length: totalCells }, (_, i) => addDaysToDateKey(gridStart, i));
 }
 
@@ -230,13 +237,14 @@ export function getViewRange(
   view: 'day' | 'week' | 'month',
   anchorDateKey: string,
   timeZone: string,
+  weekStart: WeekStart = 0,
 ): { startIso: string; endIso: string; startMs: number; endMs: number; visibleDays: string[] } {
   const visibleDays =
     view === 'day'
       ? [anchorDateKey]
       : view === 'week'
-        ? getWeekDateKeys(anchorDateKey)
-        : getMonthGridDateKeys(anchorDateKey);
+        ? getWeekDateKeys(anchorDateKey, weekStart)
+        : getMonthGridDateKeys(anchorDateKey, weekStart);
 
   const firstKey = visibleDays[0]!;
   const lastKey = visibleDays[visibleDays.length - 1]!;
@@ -252,9 +260,14 @@ export function getViewRange(
   };
 }
 
-export function formatTimeInTimezone(utcMs: number, timeZone: string): string {
+export function formatTimeInTimezone(utcMs: number, timeZone: string, format: TimeFormat = '24h'): string {
   const p = getZonedParts(utcMs, timeZone);
+  if (format === '12h') return `${p.hour % 12 || 12}:${pad2(p.minute)} ${p.hour < 12 ? 'AM' : 'PM'}`;
   return `${pad2(p.hour)}:${pad2(p.minute)}`;
+}
+
+export function formatHourLabel(hour: number, format: TimeFormat): string {
+  return format === '12h' ? `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}` : `${pad2(hour)}:00`;
 }
 
 export function formatDateTimeInputValue(utcMs: number, timeZone: string): string {
@@ -281,6 +294,7 @@ export function formatHeaderRangeLabel(
   view: 'day' | 'week' | 'month',
   anchorDateKey: string,
   timeZone: string,
+  weekStart: WeekStart = 0,
 ): string {
   const safeTz = isValidTimezone(timeZone) ? timeZone : 'UTC';
   if (view === 'day') {
@@ -302,7 +316,7 @@ export function formatHeaderRangeLabel(
       year: 'numeric',
     }).format(new Date(mid));
   }
-  const days = getWeekDateKeys(anchorDateKey);
+  const days = getWeekDateKeys(anchorDateKey, weekStart);
   const f = parseDateKey(days[0]!);
   const l = parseDateKey(days[6]!);
   const firstMid = zonedDateTimeToUtcMs(f.year, f.month, f.day, 12, 0, safeTz);

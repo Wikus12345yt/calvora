@@ -5,9 +5,13 @@ import type { CalendarNameTarget } from './CalendarNameDialog';
 import { IcsExportButton } from './IcsExportButton';
 import {
   addMonthsToDateKey,
+  formatShortDayLabel,
   getMonthGridDateKeys,
   parseDateKey,
+  type TimeFormat,
+  type WeekStart,
 } from '../../lib/datetime';
+import { updateDisplayPreferences, useDisplayPreferences } from '../../lib/preferences';
 
 interface CalendarSidebarProps {
   calendars: CalendarDto[];
@@ -30,8 +34,6 @@ const COLOR_SWATCHES = [
   '#ec4899',
   '#64748b',
 ];
-
-const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 const MONTH_NAMES = [
   'January',
@@ -58,13 +60,14 @@ export function CalendarSidebar({
   onEditName,
   onImport,
 }: CalendarSidebarProps) {
+  const { weekStart, timeFormat } = useDisplayPreferences();
   const [miniMonthAnchor, setMiniMonthAnchor] = useState<string>(anchorDateKey);
   const [editingColorId, setEditingColorId] = useState<string | null>(null);
   useEffect(() => setMiniMonthAnchor(anchorDateKey), [anchorDateKey]);
 
   const parsed = parseDateKey(miniMonthAnchor);
   const monthLabel = MONTH_NAMES[parsed.month - 1] + ' ' + parsed.year;
-  const gridKeys = getMonthGridDateKeys(miniMonthAnchor);
+  const gridKeys = getMonthGridDateKeys(miniMonthAnchor, weekStart);
 
   return (
     <aside aria-label='Calendar settings' className='flex min-h-0 w-full flex-1 flex-col overflow-y-auto border-r border-slate-200 bg-white xl:w-60 xl:flex-none'>
@@ -92,9 +95,9 @@ export function CalendarSidebar({
         </div>
 
         <div className='grid grid-cols-7 gap-0.5 text-center mb-1'>
-          {WEEKDAYS.map((d, idx) => (
-            <span key={idx} className='text-[10px] font-medium text-slate-400'>
-              {d}
+          {gridKeys.slice(0, 7).map((dk) => (
+            <span key={dk} className='text-[10px] font-medium text-slate-400'>
+              {formatShortDayLabel(dk).weekday.charAt(0)}
             </span>
           ))}
         </div>
@@ -248,6 +251,33 @@ export function CalendarSidebar({
             })}
           </ul>
         )}
+      </div>
+
+      <div className='space-y-2 border-t border-slate-100 p-3'>
+        <h3 className='text-[11px] font-semibold uppercase tracking-wider text-slate-500'>Display in this browser</h3>
+        <label className='flex items-center justify-between gap-2 text-xs text-slate-600'>
+          Week starts on
+          <select
+            value={weekStart}
+            onChange={(e) => updateDisplayPreferences({ weekStart: Number(e.target.value) as WeekStart })}
+            className='h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700'
+          >
+            <option value={0}>Monday</option>
+            <option value={5}>Saturday</option>
+            <option value={6}>Sunday</option>
+          </select>
+        </label>
+        <label className='flex items-center justify-between gap-2 text-xs text-slate-600'>
+          Time format
+          <select
+            value={timeFormat}
+            onChange={(e) => updateDisplayPreferences({ timeFormat: e.target.value as TimeFormat })}
+            className='h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700'
+          >
+            <option value='24h'>24-hour</option>
+            <option value='12h'>12-hour</option>
+          </select>
+        </label>
       </div>
 
       <div className='p-3 border-t border-slate-100 bg-slate-50/70'>

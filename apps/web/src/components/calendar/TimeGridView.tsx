@@ -3,13 +3,14 @@ import type { CalendarDto, EventOccurrenceDto } from '@calvora/shared';
 import { CheckSquare, Repeat } from 'lucide-react';
 import { useTimeGridDrag } from '../../hooks/useTimeGridDrag';
 import { HOUR_HEIGHT, type ComputedTimeRange, type DraggedTodoPayload } from '../../lib/dnd';
+import { useDisplayPreferences } from '../../lib/preferences';
 import {
+  formatHourLabel,
   formatShortDayLabel,
   formatTimeInTimezone,
   getDayBoundsUtcMs,
   getZonedParts,
   layoutDayEvents,
-  pad2,
   parseDateKey,
   zonedDateTimeToUtcMs,
 } from '../../lib/datetime';
@@ -39,6 +40,7 @@ export function TimeGridView({
   onDropTodo,
   onCreateAtSlot,
 }: TimeGridViewProps) {
+  const { timeFormat } = useDisplayPreferences();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const { preview, eventHandlers, columnHandlers } = useTimeGridDrag(
@@ -193,7 +195,7 @@ export function TimeGridView({
                 >
                   {hour > 0 && (
                     <span className='text-[10px] font-medium text-slate-400 -top-2 relative'>
-                      {pad2(hour)}:00
+                      {formatHourLabel(hour, timeFormat)}
                     </span>
                   )}
                 </div>
@@ -239,9 +241,9 @@ export function TimeGridView({
                     height: Math.max(22, (preview.range.endMinutes - preview.range.startMinutes) * HOUR_HEIGHT / 60),
                   }}
                 >
-                  {formatTimeInTimezone(preview.range.startUtcMs, timezone)}
+                  {formatTimeInTimezone(preview.range.startUtcMs, timezone, timeFormat)}
                   {' – '}
-                  {formatTimeInTimezone(preview.range.endUtcMs, timezone)}
+                  {formatTimeInTimezone(preview.range.endUtcMs, timezone, timeFormat)}
                 </div>
               )}
 
@@ -268,9 +270,9 @@ export function TimeGridView({
                 );
                 const canResize = canMove && ev.endUtcMs <= col.bounds.endMs;
                 const timeRange =
-                  formatTimeInTimezone(ev.startUtcMs, timezone) +
+                  formatTimeInTimezone(ev.startUtcMs, timezone, timeFormat) +
                   ' - ' +
-                  formatTimeInTimezone(ev.endUtcMs, timezone);
+                  formatTimeInTimezone(ev.endUtcMs, timezone, timeFormat);
 
                 return (
                   <button
