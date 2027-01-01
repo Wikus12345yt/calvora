@@ -1,0 +1,9 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+*.keystore
+
+# The repository root ignores data/ directories, but this one is source code.
+!/app/src/**/data/
