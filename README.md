@@ -180,6 +180,20 @@ Baïkal is available only within the Compose network at `http://baikal/dav.php/`
 
 ---
 
+## Android app (development preview)
+
+`apps/android` contains a native Kotlin and Jetpack Compose client. It is not a WebView, and it needs a running Calvora server that is reachable over HTTPS. It requires Android 8.0 or later.
+
+It shows an agenda and tasks, and can create, edit and delete events and tasks. Month view, reminders, creating repeating events and resolving sync conflicts are available only in the web app. There is no offline mode and no published APK yet. Automated tests cover the client and its screens, but the app has not been tested on a physical device.
+
+To build a debug APK, install JDK 21 and the Android SDK, set `ANDROID_HOME`, then run:
+
+```bash
+cd apps/android
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+# APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
 ## Why Calvora?
 
 Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or **Baikal** often have to choose between heavyweight groupware suites (such as Nextcloud) just to get a responsive web UI, or dated web clients lacking optimistic updates, keyboard shortcuts, and `VTODO` time-blocking.
@@ -221,12 +235,13 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 - **Responsive layout:** Calendar settings and tasks are docked on wide screens and open as drawers on smaller screens. Use the task's **Time-block** button when the task drawer is open.
 - **Light and dark modes:** Calvora follows the device theme initially. Use the sun or moon button to switch and save your preference in this browser.
 - **Week (default), Day, and Month views** with a selectable IANA time zone.
+- **Agenda and phone layout (development branch, not in `v0.2.0`):** Agenda lists 14 days of events by day. On phones, calendars, search, tasks and new events are in a bottom bar.
 - **Optimistic mutations:** Create, edit, and delete events (including `RRULE`, `EXDATE`, and `RECURRENCE-ID` exceptions) with immediate UI feedback and rollback on error.
 - **Move and resize:** In Day or Week, drag a synced timed event to another slot, or drag its bottom edge to change its end time. The preview snaps to 15 minutes. Press `Esc` to cancel. In Month view (development branch, not in `v0.2.0`), drag a timed or all-day event to another day; its local start time and duration stay the same. Dragging a repeating event changes only that occurrence. Use the event editor to change a whole series.
 - **Task deadlines (development branch, not in `v0.2.0`):** Edit a task to set its due date and, optionally, a due time. Leave the time empty for an all-day deadline, which stays on the same date in every timezone.
 - **Editing a series (development branch, not in `v0.2.0`):** Changes apply to the selected occurrence unless you choose **Entire series**. Moving the entire series also moves its edited and deleted occurrences. Occurrences you rescheduled separately keep their own time.
 - **`VTODO` time-blocking:** Drop an open task onto the time grid to create a linked event for its estimated duration. The task stays open. You can also use the **Time-block** button. At least one writable event calendar must be visible.
-- **Keyboard shortcuts:** `N` (new event), `T` (today), `D` / `W` / `M` (Day / Week / Month), `J` / `K` (next / previous period).
+- **Keyboard shortcuts:** `N` (new event), `T` (today), `D` / `W` / `M` (Day / Week / Month), `A` (Agenda, development branch), `J` / `K` (next / previous period).
 
 ---
 
@@ -291,6 +306,7 @@ calvora/
 │   ├── dependabot.yml           # Weekly dependency update checks
 │   └── workflows/ci.yml         # CI, Radicale + Baïkal, Playwright and GHCR release publishing
 ├── apps/
+│   ├── android/                 # Native Kotlin + Jetpack Compose app (development preview)
 │   ├── server/                  # Hono REST API, CalDAV client, Sync engine, Drizzle SQLite
 │   └── web/                     # React + Vite + Tailwind + TanStack Query frontend
 ├── packages/

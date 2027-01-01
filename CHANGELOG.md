@@ -20,6 +20,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Install Calvora as an app from supported browsers, with its own icon and window. Installation needs HTTPS (or localhost). There is no offline mode: Calvora does not store calendar responses for offline use.
 - Use Calvora in English or Polish. The first visit follows the browser language, and the choice is saved in this browser. Detailed error messages from the server remain in English.
 - Set a due date and an optional due time for a task. Without a time, the deadline is saved as an all-day date.
+- Agenda view in the web app: 14 days of events grouped by day (`A`). It is not saved as the default view.
+- Bottom navigation on phones for calendars, search, tasks and new events.
+- Native Android app (development preview, `apps/android`) written in Kotlin with Jetpack Compose. It connects to a Calvora server over HTTPS, shows an agenda and tasks, and creates, edits and deletes events and tasks.
 - Ask before discarding unsaved event changes, deleting an entire series or changing the start of an entire series.
 
 ### Fixed
@@ -34,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Keep the duration of an edited occurrence when the series uses `DURATION` instead of `DTEND`.
 - Keep the due time of a task when editing its other fields, and show all-day deadlines on the same date in every timezone.
 - Keep the text of a new task when saving fails.
+- Fill the whole Month view when a month spans fewer than six weeks.
 
 ## [0.2.0] - 2027-01-01
 

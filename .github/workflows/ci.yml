@@ -78,9 +78,23 @@ jobs:
         if: always()
         run: docker compose down --volumes --remove-orphans
 
+  android:
+    name: Build and test Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Robolectric needs Java 21 to run the Android 16 screen tests.
+      - name: Test, lint and build debug APK
+        working-directory: apps/android
+        run: JAVA_HOME="$JAVA_HOME_21_X64" ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
+
   publish:
     name: Publish multi-architecture image
-    needs: checks
+    needs: [checks, android]
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted && github.repository == 'Wikus12345yt/calvora'
     runs-on: ubuntu-latest
     timeout-minutes: 30
