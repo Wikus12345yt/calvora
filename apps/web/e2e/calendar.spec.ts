@@ -279,6 +279,44 @@ test.describe('calendar editors', () => {
     await expect(page.getByText('3 PM', { exact: true })).toBeVisible();
   });
 
+  test('keeps an all-day event on its chosen date after reloading and saving again', async ({ page }) => {
+    const event = `Holiday ${crypto.randomUUID().slice(0, 8)}`;
+    await page.setViewportSize({ width: 1360, height: 850 });
+    await page.goto('/');
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+    await page.keyboard.press('n');
+    const modal = page.getByRole('dialog');
+    const dates = modal.locator('input[type="date"]');
+    const shown = page.getByRole('main').getByText(event, { exact: true });
+    await modal.getByRole('combobox', { name: 'Calendar', exact: true }).selectOption({ label: 'Calvora Dev' });
+    await modal.getByPlaceholder('Add title').fill(event);
+    await modal.getByRole('checkbox', { name: /All-day event/ }).check();
+    const day = await dates.first().inputValue();
+    expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await dates.last().fill(day);
+    await write(page, 'POST', 'events', () => modal.getByRole('button', { name: 'Create Event' }).click());
+    await expect(modal).toBeHidden();
+
+    const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const expectSavedDates = async () => {
+      await page.reload();
+      await expect(shown).toHaveCount(1);
+      await shown.click();
+      await expect(dates.first()).toHaveValue(day);
+      await expect(dates.last()).toHaveValue(day);
+      const ics = await downloadIcs(page, () =>
+        modal.getByRole('button', { name: 'Export event as .ics', exact: true }).click());
+      expect(ics).toContain(`DTSTART;VALUE=DATE:${day.replaceAll('-', '')}`);
+      expect(ics).toContain(`DTEND;VALUE=DATE:${next.replaceAll('-', '')}`);
+    };
+    await expectSavedDates();
+    await write(page, 'PATCH', 'events/', () => modal.getByRole('button', { name: 'Save Changes' }).click());
+    await expect(modal).toBeHidden();
+    await expectSavedDates();
+    await write(page, 'DELETE', 'events/', () => modal.getByRole('button', { name: 'Delete', exact: true }).click());
+    await expect(shown).toHaveCount(0);
+  });
+
   test('creates and renames a real calendar, preserving its draft across background sync', async ({ page }) => {
     await page.clock.install();
     await page.goto('/');

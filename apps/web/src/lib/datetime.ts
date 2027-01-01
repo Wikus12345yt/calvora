@@ -233,6 +233,16 @@ export function getDayBoundsUtcMs(dateKey: string, timeZone: string): { startMs:
   };
 }
 
+/** All-day events are calendar dates stored as UTC midnights, so they never shift with the display timezone. */
+export function occursOnDay(
+  event: { isAllDay: boolean; startUtcMs: number; endUtcMs: number },
+  dateKey: string,
+  timeZone: string,
+): boolean {
+  const { startMs, endMs } = getDayBoundsUtcMs(dateKey, event.isAllDay ? 'UTC' : timeZone);
+  return event.endUtcMs > startMs && event.startUtcMs < endMs;
+}
+
 export function getViewRange(
   view: 'day' | 'week' | 'month',
   anchorDateKey: string,

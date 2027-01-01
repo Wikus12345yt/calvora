@@ -127,12 +127,14 @@ export function EventModal({
       setCalendarId(initialEvent.calendarId);
       setSummary(initialEvent.summary);
       setIsAllDay(initialEvent.isAllDay);
-      setStartDateTime(formatDateTimeInputValue(initialEvent.startUtcMs, timezone));
-      setEndDateTime(formatDateTimeInputValue(initialEvent.endUtcMs, timezone));
-      const startDk = utcMsToDateKey(initialEvent.startUtcMs, timezone);
+      // All-day events are stored as UTC midnights.
+      const eventTimezone = initialEvent.isAllDay ? 'UTC' : timezone;
+      setStartDateTime(formatDateTimeInputValue(initialEvent.startUtcMs, eventTimezone));
+      setEndDateTime(formatDateTimeInputValue(initialEvent.endUtcMs, eventTimezone));
+      const startDk = utcMsToDateKey(initialEvent.startUtcMs, eventTimezone);
       const endDk = utcMsToDateKey(
         Math.max(initialEvent.startUtcMs, initialEvent.endUtcMs - 1),
-        timezone,
+        eventTimezone,
       );
       setStartDate(startDk);
       setEndDate(endDk);
@@ -208,9 +210,9 @@ export function EventModal({
         setValidationError('Start and end dates are required.');
         return;
       }
-      startIso = dateKeyToStartOfDayIso(startDate, timezone);
+      startIso = dateKeyToStartOfDayIso(startDate, 'UTC');
       const exclusiveEndKey = addDaysToDateKey(endDate, 1);
-      endIso = dateKeyToStartOfDayIso(exclusiveEndKey, timezone);
+      endIso = dateKeyToStartOfDayIso(exclusiveEndKey, 'UTC');
     } else {
       if (!startDateTime || !endDateTime) {
         setValidationError('Start and end times are required.');

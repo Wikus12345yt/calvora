@@ -232,7 +232,6 @@ export function setIcalDateProperty(
       day: d.getUTCDate(),
       isDate: true,
     });
-    prop.setParameter('value', 'DATE');
     prop.setValue(time);
     component.addProperty(prop);
     return;

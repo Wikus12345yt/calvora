@@ -11,6 +11,7 @@ import {
   getDayBoundsUtcMs,
   getZonedParts,
   layoutDayEvents,
+  occursOnDay,
   parseDateKey,
   zonedDateTimeToUtcMs,
 } from '../../lib/datetime';
@@ -69,10 +70,10 @@ export function TimeGridView({
     return days.map((dateKey) => {
       const bounds = getDayBoundsUtcMs(dateKey, timezone);
       const dayAllDay = occurrences.filter(
-        (ev) => ev.isAllDay && ev.endUtcMs > bounds.startMs && ev.startUtcMs < bounds.endMs,
+        (ev) => ev.isAllDay && occursOnDay(ev, dateKey, timezone),
       );
       const dayTimed = occurrences.filter(
-        (ev) => !ev.isAllDay && ev.endUtcMs > bounds.startMs && ev.startUtcMs < bounds.endMs,
+        (ev) => !ev.isAllDay && occursOnDay(ev, dateKey, timezone),
       );
       const positioned = layoutDayEvents(dayTimed, bounds.startMs, bounds.endMs, timezone);
       return {

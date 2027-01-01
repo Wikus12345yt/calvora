@@ -22,6 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Resolve custom timezone definitions within each calendar resource instead of sharing definitions between accounts.
 - Keep the same calendar order after login and reload, so the default destination for new events and tasks does not change.
 - Edit only the selected task when tasks in different calendars share a UID.
+- Save and show all-day events on the chosen dates in every timezone. Previously they could be saved a day early east of UTC and appear on two days. Events already saved on the wrong date are not changed automatically.
+- Write a single `VALUE=DATE` parameter for all-day dates.
 
 ## [0.2.0] - 2027-01-01
 

@@ -5,7 +5,7 @@ import { useDisplayPreferences } from '../../lib/preferences';
 import {
   formatShortDayLabel,
   formatTimeInTimezone,
-  getDayBoundsUtcMs,
+  occursOnDay,
   parseDateKey,
   zonedDateTimeToUtcMs,
 } from '../../lib/datetime';
@@ -41,9 +41,8 @@ export function MonthGridView({
   const cells = useMemo(() => {
     return days.map((dateKey) => {
       const parsed = parseDateKey(dateKey);
-      const bounds = getDayBoundsUtcMs(dateKey, timezone);
       const dayEvents = occurrences
-        .filter((ev) => ev.endUtcMs > bounds.startMs && ev.startUtcMs < bounds.endMs)
+        .filter((ev) => occursOnDay(ev, dateKey, timezone))
         .sort((a, b) => {
           if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
           return a.startUtcMs - b.startUtcMs;
