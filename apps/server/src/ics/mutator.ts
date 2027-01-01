@@ -1,5 +1,6 @@
 import ICAL from 'ical.js';
 import type { EventStatus, RecurrenceEditScope, TodoStatus } from '@calvora/shared';
+import { setReminders } from './alarms.js';
 import {
   createUtcNowIcalTime,
   extractPropTimezone,
@@ -23,6 +24,7 @@ export interface CreateEventIcsInput {
   status?: EventStatus;
   rrule?: string | null;
   linkedTodoUid?: string | null;
+  reminderMinutes?: number[];
   nowMs?: number;
 }
 
@@ -37,6 +39,7 @@ export interface MutateEventIcsPatch {
   description?: string | null;
   location?: string | null;
   status?: EventStatus | null;
+  reminderMinutes?: number[];
   rrule?: string | null;
   nowMs?: number;
 }
@@ -133,6 +136,7 @@ export function createEventIcs(input: CreateEventIcsInput): string {
   if (input.linkedTodoUid) {
     vevent.updatePropertyWithValue('x-calvora-todo-uid', input.linkedTodoUid);
   }
+  if (input.reminderMinutes) setReminders(vevent, input.reminderMinutes);
 
   vcal.addSubcomponent(vevent);
   return vcal.toString();
@@ -177,6 +181,7 @@ function applyEventFields(
   }
   setOptionalTextProp(target, 'description', patch.description);
   setOptionalTextProp(target, 'location', patch.location);
+  if (patch.reminderMinutes !== undefined) setReminders(target, patch.reminderMinutes);
   if (patch.status !== undefined) {
     target.removeAllProperties('status');
     if (patch.status !== null) {

@@ -7,6 +7,13 @@ export type EventStatus = z.infer<typeof EventStatusSchema>;
 export const RecurrenceEditScopeSchema = z.enum(['all', 'this']);
 export type RecurrenceEditScope = z.infer<typeof RecurrenceEditScopeSchema>;
 
+// Four weeks, the longest lead time offered by the editor.
+export const MAX_REMINDER_MINUTES = 40_320;
+export const MAX_REMINDERS = 10;
+export const ReminderMinutesSchema = z
+  .array(z.number().int().min(0).max(MAX_REMINDER_MINUTES))
+  .max(MAX_REMINDERS);
+
 export const EventOccurrenceDtoSchema = z.object({
   id: z.string(),
   objectId: z.string(),
@@ -28,6 +35,8 @@ export const EventOccurrenceDtoSchema = z.object({
   recurrenceId: z.string().nullable(),
   rrule: z.string().nullable(),
   linkedTodoUid: z.string().nullable(),
+  reminderMinutes: z.array(z.number()),
+  otherAlarms: z.number(),
 });
 export type EventOccurrenceDto = z.infer<typeof EventOccurrenceDtoSchema>;
 
@@ -51,6 +60,7 @@ export const CreateEventRequestSchema = z.object({
   status: EventStatusSchema.optional(),
   rrule: z.string().max(1000).nullable().optional(),
   linkedTodoUid: z.string().max(500).nullable().optional(),
+  reminderMinutes: ReminderMinutesSchema.optional(),
 });
 export type CreateEventRequest = z.infer<typeof CreateEventRequestSchema>;
 
@@ -67,6 +77,7 @@ export const UpdateEventRequestSchema = z.object({
   description: z.string().max(20000).nullable().optional(),
   location: z.string().max(1000).nullable().optional(),
   status: EventStatusSchema.nullable().optional(),
+  reminderMinutes: ReminderMinutesSchema.optional(),
   rrule: z.string().max(1000).nullable().optional(),
 });
 export type UpdateEventRequest = z.infer<typeof UpdateEventRequestSchema>;

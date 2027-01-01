@@ -287,6 +287,8 @@ async function addOptimisticEvent(qc: QueryClient, payload: CreateEventRequest) 
     recurrenceId: null,
     rrule: payload.rrule ?? null,
     linkedTodoUid: payload.linkedTodoUid ?? null,
+    reminderMinutes: payload.reminderMinutes ?? [],
+    otherAlarms: 0,
   };
 
   for (const [key, data] of snapshots) {
@@ -354,6 +356,7 @@ export function useUpdateEventMutation() {
                 payload.description !== undefined ? payload.description : occ.description,
               location: payload.location !== undefined ? payload.location : occ.location,
               status: payload.status !== undefined ? payload.status : occ.status,
+              reminderMinutes: payload.reminderMinutes ?? occ.reminderMinutes,
               isAllDay: payload.isAllDay ?? occ.isAllDay,
               timezone: payload.timezone ?? occ.timezone,
               rrule: payload.rrule !== undefined ? payload.rrule : occ.rrule,

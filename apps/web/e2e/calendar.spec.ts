@@ -157,6 +157,42 @@ test.describe('calendar editors', () => {
     await dialog.getByRole('button', { name: 'Cancel' }).click();
   });
 
+  test('adds, keeps and removes event reminders in the saved calendar file', async ({ page }) => {
+    const event = `Reminder ${crypto.randomUUID().slice(0, 8)}`;
+    await page.goto('/');
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+    await page.keyboard.press('n');
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('combobox', { name: 'Calendar', exact: true }).selectOption({ label: 'Calvora Dev' });
+    await modal.getByPlaceholder('Add title').fill(event);
+    const add = modal.getByLabel('Add reminder');
+    await add.selectOption({ label: '1 day before' });
+    await add.selectOption({ label: '15 minutes before' });
+    await write(page, 'POST', 'events', () => modal.getByRole('button', { name: 'Create Event' }).click());
+    await expect(modal).toBeHidden();
+
+    await page.reload();
+    await page.getByText(event, { exact: true }).click();
+    const items = modal.getByRole('list', { name: 'Reminders' }).getByRole('listitem');
+    await expect(items).toHaveText(['15 minutes before', '1 day before']);
+    const exportEvent = () => downloadIcs(page, () =>
+      modal.getByRole('button', { name: 'Export event as .ics', exact: true }).click());
+    const saved = await exportEvent();
+    expect(saved.match(/^BEGIN:VALARM\r?$/gm)).toHaveLength(2);
+    expect(saved).toMatch(/^TRIGGER:-PT15M\r?$/m);
+    expect(saved).toMatch(/^TRIGGER:-P1D\r?$/m);
+
+    await modal.getByRole('button', { name: 'Remove reminder: 1 day before' }).click();
+    await write(page, 'PATCH', 'events/', () => modal.getByRole('button', { name: 'Save Changes' }).click());
+    await expect(modal).toBeHidden();
+    await page.reload();
+    await page.getByText(event, { exact: true }).click();
+    await expect(items).toHaveText(['15 minutes before']);
+    expect((await exportEvent()).match(/^BEGIN:VALARM\r?$/gm)).toHaveLength(1);
+    await write(page, 'DELETE', 'events/', () => modal.getByRole('button', { name: 'Delete', exact: true }).click());
+    await expect(page.getByText(event, { exact: true })).toHaveCount(0);
+  });
+
   test('creates and renames a real calendar, preserving its draft across background sync', async ({ page }) => {
     await page.clock.install();
     await page.goto('/');
@@ -571,7 +607,6 @@ test('schedules a task, cancels a drag, moves across days and resizes the saved 
   await page.getByTitle('Disconnect (testuser)').click();
   await expect(page.getByLabel('Username')).toBeVisible();
 });
-
 
 test.describe('compact layout', () => {
   test.use({ hasTouch: true, isMobile: true, colorScheme: 'light' });

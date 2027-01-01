@@ -166,6 +166,7 @@ export async function createEvent(
     status: input.status,
     rrule: input.rrule ?? null,
     linkedTodoUid: input.linkedTodoUid ?? null,
+    reminderMinutes: input.reminderMinutes,
   });
 
   const href = buildObjectHref(calendar.href, uid);
@@ -252,6 +253,7 @@ export async function updateEvent(
     location: input.location,
     status: input.status,
     rrule: input.rrule,
+    reminderMinutes: input.reminderMinutes,
   });
 
   const expectedEtag = input.etag ?? obj.etag;

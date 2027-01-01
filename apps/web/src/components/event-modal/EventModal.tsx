@@ -9,6 +9,8 @@ import type {
 } from '@calvora/shared';
 import { Calendar as CalendarIcon, Loader2, MapPin, Repeat, Trash2, X } from 'lucide-react';
 import { IcsExportButton } from '../layout/IcsExportButton';
+import { ReminderFields } from './ReminderFields';
+import { changedReminders } from '../../lib/reminders';
 import {
   addDaysToDateKey,
   dateKeyToStartOfDayIso,
@@ -103,6 +105,7 @@ export function EventModal({
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<EventStatus>('CONFIRMED');
+  const [reminders, setReminders] = useState<number[]>([]);
   const [recurrence, setRecurrence] = useState<RecurrenceFormState>({
     preset: 'none',
     interval: 1,
@@ -135,6 +138,7 @@ export function EventModal({
       const s = initialEvent.status;
       setStatus(s === 'TENTATIVE' || s === 'CANCELLED' ? s : 'CONFIRMED');
       setRecurrence(parseRruleToFormState(initialEvent.rrule));
+      setReminders(initialEvent.reminderMinutes);
       return;
     }
 
@@ -144,6 +148,7 @@ export function EventModal({
     setLocation('');
     setStatus('CONFIRMED');
     setRecurrence({ preset: 'none', interval: 1, count: '', customRrule: '' });
+    setReminders([]);
 
     const nowMs = Date.now();
     const startMs = initialDraft ? Date.parse(initialDraft.startIso) : nowMs;
@@ -232,6 +237,7 @@ export function EventModal({
         status,
         rrule: rruleValue,
         linkedTodoUid: initialDraft?.linkedTodoUid ?? null,
+        reminderMinutes: reminders,
       });
       return;
     }
@@ -253,6 +259,7 @@ export function EventModal({
         description: description.trim() ? description.trim() : null,
         status,
         rrule: scope === 'this' ? undefined : rruleValue,
+        reminderMinutes: changedReminders(initialEvent.reminderMinutes, reminders),
       });
     }
   };
@@ -542,6 +549,13 @@ export function EventModal({
               className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y'
             />
           </div>
+
+          <ReminderFields
+            value={reminders}
+            otherAlarms={mode === 'edit' ? initialEvent?.otherAlarms ?? 0 : 0}
+            disabled={isReadOnly}
+            onChange={setReminders}
+          />
 
           {combinedError && (
             <div

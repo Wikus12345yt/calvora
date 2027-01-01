@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Validate names on the client and server, check individual WebDAV property statuses, and retain drafts when the server refuses a change.
 - Serialize calendar creation and renaming with account discovery to prevent stale synchronization results from undoing confirmed changes.
 - Preview and import `.ics` events, recurring series and tasks into a writable calendar. Existing UIDs are skipped. The result distinguishes confirmed, rejected, unconfirmed and unsent items.
+- Add and remove event reminders, for one occurrence or a whole series. Alarms that Calvora cannot edit, such as email, audio and repeating alarms, stay unchanged in the calendar file.
 
 ### Fixed
 - Preserve literal percent escapes in event and task UIDs when editing, deleting or scheduling them.

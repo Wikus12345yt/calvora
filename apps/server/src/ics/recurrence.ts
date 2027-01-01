@@ -1,5 +1,6 @@
 import ICAL from 'ical.js';
 import type { EventOccurrenceDto, SyncStatus } from '@calvora/shared';
+import { readReminders } from './alarms.js';
 import {
   extractPropTimezone,
   formatRecurrenceKey,
@@ -162,6 +163,7 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
       rrule: rruleString,
       linkedTodoUid:
         getStringProp(comp, 'x-calvora-todo-uid') ?? getStringProp(master, 'x-calvora-todo-uid'),
+      ...readReminders(comp),
     };
   };
 

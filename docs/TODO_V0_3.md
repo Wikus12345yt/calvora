@@ -72,7 +72,8 @@ Both endpoints read the authenticated account's local cache. They never perform 
 A `200` confirmation can contain partial results. Check every item status: `imported`, `duplicate`, `failed`, `unconfirmed` or `skipped`. Files are limited to 256 KiB and 100 distinct UIDs.
 
 ## 4. Remaining features, subject to verification before release
-- [ ] Edit `VALARM` reminders and offer opt-in browser notifications with clear delivery limits.
+- [x] Edit `VALARM` display reminders on events and preserve alarms the editor does not support.
+- [ ] Offer opt-in browser notifications with clear delivery limits.
 - [ ] Add week-start, 12/24-hour and English/Polish preferences.
 - [ ] Move events in Month view while preserving duration, recurrence scope and local time across DST boundaries.
 - [ ] Add a PWA manifest and app icons without caching private calendar responses.
