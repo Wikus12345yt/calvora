@@ -28,10 +28,39 @@ All routes require an authenticated session. Names are trimmed, single-line stri
 
 A rename is confirmed by the upstream server before local settings are saved. Visibility and color changes alone do not require upstream write access. Calendar deletion is intentionally excluded.
 
-## 2. Next work, subject to verification before release
+## 2. iCalendar export
 
-- [ ] Export a single event and a calendar as `.ics`; preserve time zones, recurrence exceptions, alarms and custom fields.
-- [ ] Import `.ics` with preview, validation, duplicate handling and explicit destination selection.
+- [x] Download the original saved event resource, including an entire recurring series and its exceptions.
+- [x] Combine saved events and tasks into a single `VCALENDAR` while preserving `VTIMEZONE`, `VALARM`, `EXDATE`, `RECURRENCE-ID`, attendees and custom component properties.
+- [x] Deduplicate identical timezone definitions and reject incompatible definitions rather than silently shifting event times.
+- [x] Enforce session ownership, prevent partial exports during unresolved writes or conflicts, and return private, non-cacheable attachments.
+- [x] Add download controls to the calendar sidebar and event editor, including read-only calendars and error handling.
+- [x] Verify authenticated downloads and preservation of unsaved editor fields in Chromium.
+- [x] Complete the expanded client and live Radicale/Baïkal regression checks.
+
+**Verified locally in Docker:** 105 server unit tests, 40 web unit tests, 6 live integration tests and 11 Chromium E2E tests passed (162 total). The monorepo typecheck and production build passed. The production dependency audit reported no known vulnerabilities.
+
+### Export API
+
+| Method and path | Success |
+| --- | --- |
+| `GET /api/calendars/:id/export.ics` | `200 text/calendar` containing saved events and tasks |
+| `GET /api/calendars/:id/events/:objectId/export.ics` | `200 text/calendar` containing the original saved event resource |
+
+Both endpoints read the authenticated account's local cache. They never perform DAV writes. A full export requires a non-empty calendar with no unsettled resources and no failed or running account sync. The source-data limit is 16 MiB and 10,000 resources. A downloaded file is unencrypted and must be protected by the user.
+
+## 3. iCalendar import
+
+- [ ] Provide an explicit destination selector limited to writable calendars.
+- [ ] Validate file size, calendar structure, component types, dates, recurrence groups and UIDs before writing anything.
+- [ ] Preview the proposed changes without making remote writes. Distinguish events, tasks, recurrence overrides and duplicates.
+- [ ] Keep recurrence masters and exceptions together. Preserve timezone definitions, alarms and custom fields.
+- [ ] Skip duplicate UIDs by default and never overwrite an existing CalDAV object silently.
+- [ ] Revalidate the destination and file on confirmation. Generate safe resource URLs independently of imported UIDs and use conditional creates.
+- [ ] Report partial failures accurately and refresh local data after confirmed writes.
+- [ ] Cover malformed files, permission changes, account isolation, duplicate handling and real server round trips.
+
+## 4. Remaining features, subject to verification before release
 - [ ] Edit `VALARM` reminders and offer opt-in browser notifications with clear delivery limits.
 - [ ] Add week-start, 12/24-hour and English/Polish preferences.
 - [ ] Move events in Month view while preserving duration, recurrence scope and local time across DST boundaries.

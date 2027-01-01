@@ -2,6 +2,14 @@ import { Hono } from 'hono';
 import { CreateCalendarRequestSchema, UpdateCalendarRequestSchema } from '@calvora/shared';
 import { createSessionMiddleware, type AppBindings, type AppDeps } from '../middleware/session.js';
 import { createCalendar, listAccountCalendars, updateCalendarSettings } from '../services/calendar.service.js';
+import { exportCalendarIcs } from '../services/ics-export.service.js';
+
+function attachmentHeaders(type: 'calendar' | 'event') {
+  return {
+    'Content-Type': 'text/calendar; charset=utf-8',
+    'Content-Disposition': `attachment; filename="calvora-${type}.ics"`,
+  };
+}
 
 export function createCalendarRoutes(deps: AppDeps): Hono<AppBindings> {
   const app = new Hono<AppBindings>();
@@ -12,6 +20,16 @@ export function createCalendarRoutes(deps: AppDeps): Hono<AppBindings> {
     const account = c.get('account');
     const calendars = listAccountCalendars(deps.db, account.id);
     return c.json({ calendars });
+  });
+
+  app.get('/:id/export.ics', (c) => {
+    const data = exportCalendarIcs(deps.db, c.get('account'), c.req.param('id'));
+    return c.body(data, 200, attachmentHeaders('calendar'));
+  });
+
+  app.get('/:id/events/:objectId/export.ics', (c) => {
+    const data = exportCalendarIcs(deps.db, c.get('account'), c.req.param('id'), c.req.param('objectId'));
+    return c.body(data, 200, attachmentHeaders('event'));
   });
 
   app.post('/', async (c) => {

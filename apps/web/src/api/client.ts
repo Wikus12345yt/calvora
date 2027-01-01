@@ -38,7 +38,11 @@ export class ApiClientError extends Error {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api';
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  readSuccess?: (response: Response) => Promise<T>,
+): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -49,6 +53,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
     credentials: 'include',
   });
+
+  // File downloads use the same credentials and structured API errors as JSON requests.
+  if (response.ok && readSuccess) return readSuccess(response);
 
   if (response.status === 204) {
     return undefined as T;
@@ -128,6 +135,25 @@ export const authApi = {
 };
 
 export const calendarsApi = {
+  exportIcs(calendarId: string, objectId: string | undefined, signal: AbortSignal): Promise<Blob> {
+    const eventPath = objectId === undefined ? '' : `/events/${encodeURIComponent(objectId)}`;
+    const path = `/calendars/${encodeURIComponent(calendarId)}${eventPath}/export.ics`;
+    return request<Blob>(path, {
+      signal,
+      cache: 'no-store',
+      headers: { Accept: 'text/calendar' },
+    }, async response => {
+      const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+      if (response.status !== 200 || mime !== 'text/calendar') {
+        throw new ApiClientError(response.status, 'INVALID_EXPORT', 'The server did not return an iCalendar file.');
+      }
+      const file = await response.blob();
+      if (file.size === 0) {
+        throw new ApiClientError(response.status, 'EMPTY_EXPORT', 'The downloaded calendar file was empty.');
+      }
+      return file;
+    });
+  },
   create(payload: CreateCalendarRequest): Promise<{ calendar: CalendarDto }> {
     return request('/calendars', { method: 'POST', body: JSON.stringify(payload) });
   },

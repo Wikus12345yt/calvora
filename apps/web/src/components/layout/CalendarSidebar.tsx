@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CalendarDto } from '@calvora/shared';
 import { Check, ChevronLeft, ChevronRight, Keyboard, Lock, Pencil, Plus } from 'lucide-react';
 import type { CalendarNameTarget } from './CalendarNameDialog';
+import { IcsExportButton } from './IcsExportButton';
 import {
   addMonthsToDateKey,
   getMonthGridDateKeys,
@@ -162,7 +163,7 @@ export function CalendarSidebar({
               const dotStyle = { backgroundColor: cal.color };
               return (
                 <li key={cal.id} className='rounded-lg px-1.5 py-1 hover:bg-slate-50'>
-                  <div className='flex items-center gap-2'>
+                  <div className='flex flex-wrap items-center gap-1'>
                     <button
                       type='button'
                       onClick={() => onToggleCalendar(cal.id, !cal.visible)}
@@ -177,11 +178,13 @@ export function CalendarSidebar({
                     <button
                       type='button'
                       onClick={() => onToggleCalendar(cal.id, !cal.visible)}
-                      className='flex-1 text-left text-xs font-medium text-slate-700 truncate'
+                      className='min-w-0 flex-1 text-left text-xs font-medium text-slate-700 truncate'
                       title={cal.displayName}
                     >
                       {cal.displayName}
                     </button>
+
+                    <IcsExportButton target={{ kind: 'calendar', calendarId: cal.id, displayName: cal.displayName }} />
 
                     {cal.readOnly ? (
                       <span title='Read-only calendar'>

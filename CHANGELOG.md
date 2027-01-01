@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Create CalDAV calendars for events and tasks from the desktop sidebar or mobile drawer (`POST /api/calendars`, `MKCALENDAR`).
 - Rename writable calendars in place (`PATCH /api/calendars/:id`, `PROPPATCH`) without changing their URLs, events, tasks, local colors or visibility.
+- Download a saved event, a full recurring series or a calendar of events and tasks as `.ics`. Calendar exports preserve component properties, alarms and recurrence exceptions, deduplicate identical timezone definitions, and reject unresolved conflicts and incompatible timezone definitions.
 - Validate names on the client and server, check individual WebDAV property statuses, and retain drafts when the server refuses a change.
 - Serialize calendar creation and renaming with account discovery to prevent stale synchronization results from undoing confirmed changes.
 

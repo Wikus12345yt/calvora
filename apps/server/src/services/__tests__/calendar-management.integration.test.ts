@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import ICAL from 'ical.js';
 import { z } from 'zod';
 import { CalendarDtoSchema } from '@calvora/shared';
 import { createApp } from '../../app.js';
@@ -55,7 +56,9 @@ for (const fixture of fixtures) {
         start: '2027-03-16T09:00:00Z', end: '2027-03-16T10:00:00Z',
       });
       expect(event.status).toBe(201);
-      const { event: saved } = z.object({ event: z.object({ uid: z.string().uuid() }) }).parse(await event.json());
+      const { event: saved } = z.object({ event: z.object({
+        uid: z.string().uuid(), objectId: z.string().uuid(),
+      }) }).parse(await event.json());
       const eventHref = `${calendar.href}${saved.uid}.ics`;
       const before = await remote.getObject(eventHref);
       const path = `calendars/${encodeURIComponent(calendar.id)}`;
@@ -74,6 +77,26 @@ for (const fixture of fixtures) {
       expect((await api('sync', 'POST', { forceFull: true })).status).toBe(200);
       const after = calendarList.parse(await (await api('calendars')).json()).calendars;
       expect(after).toContainEqual(expect.objectContaining(expected));
+      // The hidden calendar remains exportable after a real upstream resync.
+      // Validate the downloaded data independently of Calvora's projections.
+      for (const exportPath of [
+        `${path}/export.ics`,
+        `${path}/events/${encodeURIComponent(saved.objectId)}/export.ics`,
+      ]) {
+        const download = await api(exportPath);
+        expect(download.status).toBe(200);
+        expect(download.headers.get('content-type')).toMatch(/^text\/calendar/i);
+        expect(download.headers.get('cache-control')).toContain('no-store');
+        expect(download.headers.get('content-disposition')).toContain('attachment');
+        const exported = ICAL.Component.fromString(await download.text());
+        expect(exported.name).toBe('vcalendar');
+        const events = exported.getAllSubcomponents('vevent');
+        expect(events).toHaveLength(1);
+        expect(events[0]!.getFirstPropertyValue('uid')).toBe(saved.uid);
+        expect(events[0]!.getFirstPropertyValue('summary')).toBe(`Event ${suffix}`);
+        expect(exported.getAllSubcomponents('vtodo')).toHaveLength(0);
+      }
+      expect(await fresh.getObject(eventHref)).toEqual(before);
       for (const existing of initial) {
         expect(after).toContainEqual(expect.objectContaining({ id: existing.id, href: existing.href }));
       }

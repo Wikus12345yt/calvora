@@ -8,6 +8,7 @@ import type {
   UpdateEventRequest,
 } from '@calvora/shared';
 import { Calendar as CalendarIcon, Loader2, MapPin, Repeat, Trash2, X } from 'lucide-react';
+import { IcsExportButton } from '../layout/IcsExportButton';
 import {
   addDaysToDateKey,
   dateKeyToStartOfDayIso,
@@ -283,14 +284,20 @@ export function EventModal({
         className='w-full max-w-lg max-h-[94dvh] flex flex-col rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden'
         onClick={(e) => e.stopPropagation()}
       >
-        <div className='flex items-center justify-between px-5 py-3.5 border-b border-slate-100'>
-          <h3 className='text-sm font-semibold text-slate-900'>
+        <div className='flex flex-wrap items-center gap-1 px-5 py-3.5 border-b border-slate-100'>
+          <h3 className='mr-auto text-sm font-semibold text-slate-900'>
             {mode === 'create'
               ? 'New Event'
               : isReadOnly
                 ? 'Event Details (Read-only)'
                 : 'Edit Event'}
           </h3>
+          {mode === 'edit' && initialEvent && (
+            <IcsExportButton key={initialEvent.objectId}
+              target={{ kind: 'event', calendarId: initialEvent.calendarId,
+                objectId: initialEvent.objectId, recurring: initialEvent.isRecurring }}
+              disabled={isSaving || isDeleting || initialEvent.syncStatus !== 'synced'} />
+          )}
           <button
             type='button'
             onClick={onClose}

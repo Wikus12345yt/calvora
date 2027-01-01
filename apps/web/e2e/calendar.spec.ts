@@ -27,6 +27,19 @@ async function write(page: Page, method: string, path: string, click: () => Prom
   expect((await response).status()).toBe(method === 'POST' ? 201 : 200);
 }
 
+async function downloadIcs(page: Page, click: () => Promise<void>) {
+  const pending = page.waitForEvent('download');
+  await click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toMatch(/\.ics$/i);
+  const stream = await file.createReadStream();
+  const decoder = new TextDecoder();
+  let data = '';
+  for await (const chunk of stream) data += decoder.decode(chunk, { stream: true });
+  expect(await file.failure()).toBeNull();
+  return data + decoder.decode();
+}
+
 test('connects, switches views by keyboard and signs out', async ({ page }) => {
   await login(page);
   const views = page.getByRole('group', { name: 'Calendar view' });
@@ -56,8 +69,19 @@ test('creates, reloads, edits and deletes an event and manages a task', async ({
   await page.reload();
   const row = page.getByRole('group', { name: task });
   await expect(row).toBeVisible();
+  const calendarIcs = await downloadIcs(page, () =>
+    page.getByRole('button', { name: 'Export Calvora Dev as .ics', exact: true }).click());
+  expect(calendarIcs).toContain(`SUMMARY:${event}`);
+  expect(calendarIcs).toContain(`SUMMARY:${task}`);
+  expect(calendarIcs.match(/^BEGIN:VCALENDAR$/gm)).toHaveLength(1);
   await page.getByText(event, { exact: true }).click();
   await modal.getByPlaceholder('Add title').fill(`${event} edited`);
+  const eventIcs = await downloadIcs(page, () =>
+    modal.getByRole('button', { name: 'Export event as .ics', exact: true }).click());
+  expect(eventIcs).toContain(`SUMMARY:${event}`);
+  expect(eventIcs).not.toContain(`${event} edited`);
+  expect(eventIcs).not.toContain('BEGIN:VTODO');
+  await expect(modal.getByPlaceholder('Add title')).toHaveValue(`${event} edited`);
   await write(page, 'PATCH', 'events/', () => modal.getByRole('button', { name: 'Save Changes' }).click());
   await expect(modal).toBeHidden();
   await page.getByText(`${event} edited`, { exact: true }).click();
