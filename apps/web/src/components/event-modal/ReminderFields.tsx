@@ -1,3 +1,4 @@
+import { t, tn } from '../../lib/i18n';
 import { MAX_REMINDERS } from '@calvora/shared';
 import { Bell, X } from 'lucide-react';
 import { formatReminder } from '../../lib/reminders';
@@ -19,10 +20,10 @@ export function ReminderFields({ value, otherAlarms, disabled, notifications, on
     <div className='space-y-2'>
       <span className='flex items-center gap-1 text-xs font-medium text-slate-600'>
         <Bell className='w-3.5 h-3.5 text-slate-400' />
-        Reminders
+        {t('Reminders')}
       </span>
       {value.length > 0 && (
-        <ul aria-label='Reminders' className='flex flex-wrap gap-1.5'>
+        <ul aria-label={t('Reminders')} className='flex flex-wrap gap-1.5'>
           {value.map((minutes) => (
             <li
               key={minutes}
@@ -32,7 +33,7 @@ export function ReminderFields({ value, otherAlarms, disabled, notifications, on
               {!disabled && (
                 <button
                   type='button'
-                  aria-label={`Remove reminder: ${formatReminder(minutes)}`}
+                  aria-label={t('Remove reminder: {label}', { label: formatReminder(minutes) })}
                   onClick={() => onChange(value.filter((item) => item !== minutes))}
                   className='rounded p-0.5 text-slate-500 hover:bg-slate-100'
                 >
@@ -45,7 +46,7 @@ export function ReminderFields({ value, otherAlarms, disabled, notifications, on
       )}
       {!disabled && value.length < MAX_REMINDERS && available.length > 0 && (
         <select
-          aria-label='Add reminder'
+          aria-label={t('Add reminder')}
           value=''
           onChange={(e) => {
             if (e.target.value === '') return;
@@ -53,7 +54,7 @@ export function ReminderFields({ value, otherAlarms, disabled, notifications, on
           }}
           className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500'
         >
-          <option value=''>Add a reminder</option>
+          <option value=''>{t('Add a reminder')}</option>
           {available.map((minutes) => (
             <option key={minutes} value={minutes}>
               {formatReminder(minutes)}
@@ -70,20 +71,18 @@ export function ReminderFields({ value, otherAlarms, disabled, notifications, on
             className='mt-0.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500'
           />
           <span>
-            Show notifications for all visible calendars in this browser
-            <span className='block text-[11px] text-slate-500'>Works only while Calvora is open.</span>
+            {t('Show notifications for all visible calendars in this browser')}
+            <span className='block text-[11px] text-slate-500'>{t('Works only while Calvora is open.')}</span>
           </span>
         </label>
       ) : (
         <p className='text-[11px] text-slate-500'>
-          Browser notifications need HTTPS and a supported browser. Reminders are still saved to the calendar.
+          {t('Browser notifications need HTTPS and a supported browser. Reminders are still saved to the calendar.')}
         </p>
       )}
       {otherAlarms > 0 && (
         <p className='text-[11px] text-slate-500'>
-          {otherAlarms === 1
-            ? '1 other alarm was set in another app. Calvora keeps it unchanged.'
-            : `${otherAlarms} other alarms were set in another app. Calvora keeps them unchanged.`}
+          {tn('other alarms', otherAlarms)}
         </p>
       )}
     </div>

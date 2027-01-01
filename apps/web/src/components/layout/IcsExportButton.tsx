@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Download, Loader2 } from 'lucide-react';
@@ -20,8 +21,8 @@ export function IcsExportButton({ target, disabled }: IcsExportButtonProps) {
   const [error, setError] = useState<string | null>(null);
   const objectId = target.kind === 'event' ? target.objectId : undefined;
   const label = target.kind === 'calendar'
-    ? `Export ${target.displayName} as .ics`
-    : target.recurring ? 'Export entire series as .ics' : 'Export event as .ics';
+    ? t('Export {name} as .ics', { name: target.displayName })
+    : target.recurring ? t('Export entire series as .ics') : t('Export event as .ics');
 
   // Session changes unmount the workspace. A late response must not start a download.
   useLayoutEffect(() => () => {
@@ -56,7 +57,7 @@ export function IcsExportButton({ target, disabled }: IcsExportButtonProps) {
       if (err instanceof ApiClientError && err.status === 401) {
         void client.invalidateQueries({ queryKey: queryKeys.session });
       }
-      setError(err instanceof ApiClientError ? err.message : 'Download failed. Please try again.');
+      setError(err instanceof ApiClientError ? err.message : t('Download failed. Please try again.'));
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -68,7 +69,7 @@ export function IcsExportButton({ target, disabled }: IcsExportButtonProps) {
   return (
     <>
       <button type='button' aria-label={label} aria-busy={pending}
-        title={target.kind === 'event' ? `${label} (last saved version)` : label}
+        title={target.kind === 'event' ? t('{label} (last saved version)', { label }) : label}
         disabled={disabled || pending} onClick={() => void download()}
         className='shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-50'>
         {pending ? <Loader2 aria-hidden='true' className='h-4 w-4 animate-spin' />

@@ -105,7 +105,7 @@ describe('background sync', () => {
     online();
     await advance();
     expect(trigger).toHaveBeenCalledExactlyOnceWith({ forceFull: false });
-    expect(notice).toHaveBeenCalledWith('info', 'Synced 2 calendar(s) (3 updated).');
+    expect(notice).toHaveBeenCalledWith('info', 'Synced 2 calendars (3 updated).');
   });
 
   it.each(['manual', 'automatic'])('prevents both kinds of overlap during a long %s sync', async (first) => {

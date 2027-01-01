@@ -1,3 +1,4 @@
+import { getLanguage, setLanguage, t, type Language } from '../../lib/i18n';
 import { useEffect, useState } from 'react';
 import type { CalendarDto } from '@calvora/shared';
 import { Check, ChevronLeft, ChevronRight, Keyboard, Lock, Pencil, Plus, Upload } from 'lucide-react';
@@ -5,6 +6,7 @@ import type { CalendarNameTarget } from './CalendarNameDialog';
 import { IcsExportButton } from './IcsExportButton';
 import {
   addMonthsToDateKey,
+  formatHeaderRangeLabel,
   formatShortDayLabel,
   getMonthGridDateKeys,
   parseDateKey,
@@ -35,21 +37,6 @@ const COLOR_SWATCHES = [
   '#64748b',
 ];
 
-const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-
 export function CalendarSidebar({
   calendars,
   anchorDateKey,
@@ -66,11 +53,11 @@ export function CalendarSidebar({
   useEffect(() => setMiniMonthAnchor(anchorDateKey), [anchorDateKey]);
 
   const parsed = parseDateKey(miniMonthAnchor);
-  const monthLabel = MONTH_NAMES[parsed.month - 1] + ' ' + parsed.year;
+  const monthLabel = formatHeaderRangeLabel('month', miniMonthAnchor, 'UTC');
   const gridKeys = getMonthGridDateKeys(miniMonthAnchor, weekStart);
 
   return (
-    <aside aria-label='Calendar settings' className='flex min-h-0 w-full flex-1 flex-col overflow-y-auto border-r border-slate-200 bg-white xl:w-60 xl:flex-none'>
+    <aside aria-label={t('Calendar settings')} className='flex min-h-0 w-full flex-1 flex-col overflow-y-auto border-r border-slate-200 bg-white xl:w-60 xl:flex-none'>
       <div className='p-3 border-b border-slate-100'>
         <div className='flex items-center justify-between mb-2'>
           <span className='text-xs font-semibold text-slate-800'>{monthLabel}</span>
@@ -78,7 +65,7 @@ export function CalendarSidebar({
             <button
               type='button'
               onClick={() => setMiniMonthAnchor(addMonthsToDateKey(miniMonthAnchor, -1))}
-              aria-label='Previous month'
+              aria-label={t('Previous month')}
               className='p-1 rounded hover:bg-slate-100 text-slate-500'
             >
               <ChevronLeft className='w-3.5 h-3.5' />
@@ -86,7 +73,7 @@ export function CalendarSidebar({
             <button
               type='button'
               onClick={() => setMiniMonthAnchor(addMonthsToDateKey(miniMonthAnchor, 1))}
-              aria-label='Next month'
+              aria-label={t('Next month')}
               className='p-1 rounded hover:bg-slate-100 text-slate-500'
             >
               <ChevronRight className='w-3.5 h-3.5' />
@@ -144,18 +131,18 @@ export function CalendarSidebar({
       <div className='p-3 flex-1'>
         <div className='flex items-center justify-between mb-2'>
           <h3 className='text-[11px] font-semibold uppercase tracking-wider text-slate-500'>
-            Calendars
+            {t('Calendars')}
           </h3>
           <div className='flex items-center gap-2'>
             <span className='text-[11px] text-slate-500'>{calendars.length}</span>
             {onImport && (
-              <button type='button' aria-label='Import .ics' title='Import .ics' aria-haspopup='dialog'
+              <button type='button' aria-label={t('Import .ics')} title={t('Import .ics')} aria-haspopup='dialog'
                 onClick={() => { setEditingColorId(null); onImport(); }}
                 className='rounded-lg p-2 text-brand-700 hover:bg-brand-50'>
                 <Upload aria-hidden='true' className='h-4 w-4' />
               </button>
             )}
-            <button type='button' aria-label='New calendar' title='New calendar' aria-haspopup='dialog'
+            <button type='button' aria-label={t('New calendar')} title={t('New calendar')} aria-haspopup='dialog'
               onClick={() => { setEditingColorId(null); onEditName('new'); }}
               className='rounded-lg p-2 text-brand-700 hover:bg-brand-50'>
               <Plus aria-hidden='true' className='h-4 w-4' />
@@ -164,7 +151,7 @@ export function CalendarSidebar({
         </div>
 
         {calendars.length === 0 ? (
-          <p className='text-xs text-slate-400 py-2'>No calendars discovered yet.</p>
+          <p className='text-xs text-slate-400 py-2'>{t('No calendars discovered yet.')}</p>
         ) : (
           <ul className='space-y-1'>
             {calendars.map((cal) => {
@@ -179,7 +166,7 @@ export function CalendarSidebar({
                     <button
                       type='button'
                       onClick={() => onToggleCalendar(cal.id, !cal.visible)}
-                      aria-label={'Toggle ' + cal.displayName}
+                      aria-label={t('Toggle {name}', { name: cal.displayName })}
                       aria-pressed={cal.visible}
                       className='w-4 h-4 rounded flex items-center justify-center border transition-colors shrink-0'
                       style={boxStyle}
@@ -199,11 +186,11 @@ export function CalendarSidebar({
                     <IcsExportButton target={{ kind: 'calendar', calendarId: cal.id, displayName: cal.displayName }} />
 
                     {cal.readOnly ? (
-                      <span title='Read-only calendar'>
-                        <Lock aria-label='Read-only calendar' className='w-3 h-3 text-slate-500 shrink-0' />
+                      <span title={t('Read-only calendar')}>
+                        <Lock aria-label={t('Read-only calendar')} className='w-3 h-3 text-slate-500 shrink-0' />
                       </span>
                     ) : (
-                      <button type='button' aria-label={'Rename ' + cal.displayName} title='Rename calendar'
+                      <button type='button' aria-label={t('Rename {name}', { name: cal.displayName })} title={t('Rename calendar')}
                         aria-haspopup='dialog' className='shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100'
                         onClick={() => { setEditingColorId(null); onEditName({ id: cal.id, displayName: cal.displayName }); }}>
                         <Pencil aria-hidden='true' className='h-3.5 w-3.5' />
@@ -215,7 +202,7 @@ export function CalendarSidebar({
                       onClick={() =>
                         setEditingColorId(editingColorId === cal.id ? null : cal.id)
                       }
-                      title='Change color'
+                      title={t('Change color')}
                       className='w-3.5 h-3.5 rounded-full border border-slate-200 shrink-0'
                       style={dotStyle}
                     />
@@ -230,7 +217,7 @@ export function CalendarSidebar({
                           <button
                             key={swatch}
                             type='button'
-                            aria-label={'Set color ' + swatch}
+                            aria-label={t('Set color {color}', { color: swatch })}
                             onClick={() => {
                               onChangeColor(cal.id, swatch);
                               setEditingColorId(null);
@@ -254,28 +241,39 @@ export function CalendarSidebar({
       </div>
 
       <div className='space-y-2 border-t border-slate-100 p-3'>
-        <h3 className='text-[11px] font-semibold uppercase tracking-wider text-slate-500'>Display in this browser</h3>
+        <h3 className='text-[11px] font-semibold uppercase tracking-wider text-slate-500'>{t('Display in this browser')}</h3>
         <label className='flex items-center justify-between gap-2 text-xs text-slate-600'>
-          Week starts on
+          {t('Language')}
+          <select
+            value={getLanguage()}
+            onChange={(e) => setLanguage(e.target.value as Language)}
+            className='h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700'
+          >
+            <option value='en' lang='en'>English</option>
+            <option value='pl' lang='pl'>Polski</option>
+          </select>
+        </label>
+        <label className='flex items-center justify-between gap-2 text-xs text-slate-600'>
+          {t('Week starts on')}
           <select
             value={weekStart}
             onChange={(e) => updateDisplayPreferences({ weekStart: Number(e.target.value) as WeekStart })}
             className='h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700'
           >
-            <option value={0}>Monday</option>
-            <option value={5}>Saturday</option>
-            <option value={6}>Sunday</option>
+            <option value={0}>{t('Monday')}</option>
+            <option value={5}>{t('Saturday')}</option>
+            <option value={6}>{t('Sunday')}</option>
           </select>
         </label>
         <label className='flex items-center justify-between gap-2 text-xs text-slate-600'>
-          Time format
+          {t('Time format')}
           <select
             value={timeFormat}
             onChange={(e) => updateDisplayPreferences({ timeFormat: e.target.value as TimeFormat })}
             className='h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700'
           >
-            <option value='24h'>24-hour</option>
-            <option value='12h'>12-hour</option>
+            <option value='24h'>{t('24-hour')}</option>
+            <option value='12h'>{t('12-hour')}</option>
           </select>
         </label>
       </div>
@@ -283,29 +281,29 @@ export function CalendarSidebar({
       <div className='p-3 border-t border-slate-100 bg-slate-50/70'>
         <div className='flex items-center gap-1.5 text-[11px] font-medium text-slate-600 mb-1.5'>
           <Keyboard className='w-3.5 h-3.5 text-slate-400' />
-          <span>Shortcuts</span>
+          <span>{t('Shortcuts')}</span>
         </div>
         <div className='grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] text-slate-500'>
           <div className='flex items-center justify-between'>
-            <span>New event</span>
+            <span>{t('New event')}</span>
             <kbd className='px-1 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-mono'>
               N
             </kbd>
           </div>
           <div className='flex items-center justify-between'>
-            <span>Today</span>
+            <span>{t('Today')}</span>
             <kbd className='px-1 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-mono'>
               T
             </kbd>
           </div>
           <div className='flex items-center justify-between'>
-            <span>Day / Week</span>
+            <span>{t('Day / Week')}</span>
             <kbd className='px-1 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-mono'>
               D / W
             </kbd>
           </div>
           <div className='flex items-center justify-between'>
-            <span>Month</span>
+            <span>{t('Month')}</span>
             <kbd className='px-1 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-mono'>
               M
             </kbd>

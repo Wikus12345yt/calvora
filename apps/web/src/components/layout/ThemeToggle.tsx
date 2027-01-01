@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useLayoutEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 
@@ -19,7 +20,7 @@ export function ThemeToggle() {
     document.documentElement.classList.toggle('dark', dark);
   }, [dark]);
 
-  const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+  const label = dark ? t('Switch to light mode') : t('Switch to dark mode');
   const Icon = dark ? Sun : Moon;
   return (
     <button

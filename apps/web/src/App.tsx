@@ -1,3 +1,4 @@
+import { t, useLanguage } from './lib/i18n';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   CalendarView,
@@ -70,7 +71,7 @@ interface BannerNotice {
 function formatError(err: unknown): string {
   if (err instanceof ApiClientError) return err.message;
   if (err instanceof Error) return err.message;
-  return 'Unexpected error occurred.';
+  return t('Unexpected error occurred.');
 }
 
 function computeDefaultSlot(dateKey: string, timezone: string, durationMinutes = 60) {
@@ -103,14 +104,19 @@ function computeDefaultSlot(dateKey: string, timezone: string, durationMinutes =
 }
 
 export function App() {
+  const language = useLanguage();
   const sessionQuery = useSessionQuery();
   const sessionData = sessionQuery.data;
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   if (sessionQuery.isLoading) {
     return (
       <div className='min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 gap-2 text-sm'>
         <Loader2 className='w-5 h-5 animate-spin text-brand-600' />
-        Checking session...
+        {t('Checking session...')}
       </div>
     );
   }
@@ -294,7 +300,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     const event = eventsQuery.data?.occurrences.find(occ =>
       occ.objectId === searchTarget.objectId && occ.startUtcMs === searchTarget.atUtcMs);
     if (event) handleSelectEvent(event);
-    else showNotice('info', 'This occurrence is no longer available on the selected date.');
+    else showNotice('info', t('This occurrence is no longer available on the selected date.'));
     setSearchTarget(null);
   }, [searchTarget, eventsQuery.data, eventsQuery.isFetching, eventsQuery.isPlaceholderData, handleSelectEvent, showNotice]);
 
@@ -329,7 +335,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
               setConflictsOpen(true);
               showNotice(
                 'error',
-                'ETag conflict detected (412). Choose local or remote version.',
+                t('ETag conflict detected (412). Choose local or remote version.'),
               );
               return;
             }
@@ -368,7 +374,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
               setConflictsOpen(true);
               showNotice(
                 'error',
-                'ETag conflict detected while deleting. Please resolve in Sync Conflicts.',
+                t('ETag conflict detected while deleting. Please resolve in Sync Conflicts.'),
               );
               return;
             }
@@ -383,7 +389,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   const handleCreateTodo = useCallback(
     (payload: CreateTodoRequest) => {
       createTodoMutation.mutate(payload, {
-        onError: (err) => showNotice('error', `Could not create task: ${formatError(err)}`),
+        onError: (err) => showNotice('error', t('Could not create task: {error}', { error: formatError(err) })),
       });
     },
     [createTodoMutation, showNotice],
@@ -397,10 +403,10 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           onError: (err) => {
             if (err instanceof ApiClientError && err.status === 409) {
               setConflictsOpen(true);
-              showNotice('error', 'Task modified on server. Resolve conflict to continue.');
+              showNotice('error', t('Task modified on server. Resolve conflict to continue.'));
               return;
             }
-            showNotice('error', `Could not update task: ${formatError(err)}`);
+            showNotice('error', t('Could not update task: {error}', { error: formatError(err) }));
           },
         },
       );
@@ -422,10 +428,10 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           onError: (err) => {
             if (err instanceof ApiClientError && err.status === 409) {
               setConflictsOpen(true);
-              showNotice('error', 'Task modified on server. Resolve conflict to continue.');
+              showNotice('error', t('Task modified on server. Resolve conflict to continue.'));
               return;
             }
-            showNotice('error', `Could not delete task: ${formatError(err)}`);
+            showNotice('error', t('Could not delete task: {error}', { error: formatError(err) }));
           },
         },
       );
@@ -448,7 +454,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     }, {
       onError: (err) => {
         if (err instanceof ApiClientError && err.status === 409) setConflictsOpen(true);
-        showNotice('error', `Could not reschedule event: ${formatError(err)}`);
+        showNotice('error', t('Could not reschedule event: {error}', { error: formatError(err) }));
       },
     });
   };
@@ -457,7 +463,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     (source: DraggedTodoPayload, range?: ComputedTimeRange) => {
       const todo = todos.find((item) => item.uid === source.uid && item.calendarId === source.calendarId);
       if (!todo || todo.syncStatus !== 'synced' || todo.status === 'COMPLETED' || todo.status === 'CANCELLED') {
-        showNotice('error', 'This task is no longer available for scheduling.');
+        showNotice('error', t('This task is no longer available for scheduling.'));
         return;
       }
       const preferredCal = calendarsById.get(todo.calendarId);
@@ -467,7 +473,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           : calendars.find((c) => c.visible && c.supportsVevent && !c.readOnly);
 
       if (!targetCal) {
-        showNotice('error', 'Show a writable event calendar to schedule a task.');
+        showNotice('error', t('Show a writable event calendar to schedule a task.'));
         return;
       }
 
@@ -486,8 +492,8 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         },
         {
           onSuccess: () =>
-            showNotice('info', `Time-blocked "${todo.summary}" on ${targetCal.displayName}.`),
-          onError: (err) => showNotice('error', `Time-block failed: ${formatError(err)}`),
+            showNotice('info', t('Time-blocked "{task}" on {calendar}.', { task: todo.summary, calendar: targetCal.displayName })),
+          onError: (err) => showNotice('error', t('Time-block failed: {error}', { error: formatError(err) })),
         },
       );
     },
@@ -506,8 +512,8 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
             showNotice(
               'info',
               resolution === 'keep_local'
-                ? 'Conflict resolved: kept local version.'
-                : 'Conflict resolved: restored server version.',
+                ? t('Conflict resolved: kept local version.')
+                : t('Conflict resolved: restored server version.'),
             );
           },
           onError: (err) => {
@@ -573,7 +579,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           <button
             type='button'
             onClick={() => setNotice(null)}
-            aria-label='Dismiss notification'
+            aria-label={t('Dismiss notification')}
             className='p-0.5 rounded hover:bg-black/5'
           >
             <X className='w-3.5 h-3.5' />

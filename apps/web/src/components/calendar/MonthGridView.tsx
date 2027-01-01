@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useMemo } from 'react';
 import type { CalendarDto, EventOccurrenceDto } from '@calvora/shared';
 import { Repeat } from 'lucide-react';
@@ -129,7 +130,7 @@ export function MonthGridView({
                     (!ev.isRecurring || ev.recurrenceId),
                   );
                   const moveCls = canMove ? ' touch-none select-none' : '';
-                  const moveHint = canMove ? ' · Drag to move' : '';
+                  const moveHint = canMove ? ` · ${t('Drag to move')}` : '';
 
                   if (ev.isAllDay) {
                     return (
@@ -184,7 +185,7 @@ export function MonthGridView({
                     onClick={() => onSelectDay(cell.dateKey)}
                     className='w-full text-left text-[10px] leading-tight font-medium text-brand-600 hover:underline px-0.5 sm:px-1 truncate'
                   >
-                    +{overflow} more
+                    {t('+{count} more', { count: overflow })}
                   </button>
                 )}
               </div>

@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Choose Monday, Saturday or Sunday as the first day of the week, and 12-hour or 24-hour time. Both settings are saved in the current browser. Date and time inputs in the event editor still follow the browser language.
 - Drag events to another day in Month view. The local start time and duration stay the same across clock changes, and moving a repeating event changes only that occurrence.
 - Install Calvora as an app from supported browsers, with its own icon and window. Installation needs HTTPS (or localhost). There is no offline mode: Calvora does not store calendar responses for offline use.
+- Use Calvora in English or Polish. The first visit follows the browser language, and the choice is saved in this browser. Detailed error messages from the server remain in English.
 
 ### Fixed
 - Preserve literal percent escapes in event and task UIDs when editing, deleting or scheduling them.

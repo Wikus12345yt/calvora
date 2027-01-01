@@ -1,3 +1,5 @@
+import { t } from '../../lib/i18n';
+import type { MessageKey } from '../../lib/messages';
 import { useEffect, useState, type FormEvent } from 'react';
 import type {
   CalendarDto,
@@ -59,7 +61,7 @@ interface EventModalProps {
   }) => void;
 }
 
-const RECURRENCE_PRESETS: Array<{ value: RecurrencePreset; label: string }> = [
+const RECURRENCE_PRESETS: Array<{ value: RecurrencePreset; label: MessageKey }> = [
   { value: 'none', label: 'Does not repeat' },
   { value: 'DAILY', label: 'Daily' },
   { value: 'WEEKLY', label: 'Weekly' },
@@ -195,11 +197,11 @@ export function EventModal({
 
     const trimmedSummary = summary.trim();
     if (!trimmedSummary) {
-      setValidationError('Event title is required.');
+      setValidationError(t('Event title is required.'));
       return;
     }
     if (!calendarId || unavailable || isReadOnly) {
-      setValidationError('Please select a writable calendar.');
+      setValidationError(t('Please select a writable calendar.'));
       return;
     }
 
@@ -207,7 +209,7 @@ export function EventModal({
     let endIso: string;
     if (isAllDay) {
       if (!startDate || !endDate) {
-        setValidationError('Start and end dates are required.');
+        setValidationError(t('Start and end dates are required.'));
         return;
       }
       startIso = dateKeyToStartOfDayIso(startDate, 'UTC');
@@ -215,7 +217,7 @@ export function EventModal({
       endIso = dateKeyToStartOfDayIso(exclusiveEndKey, 'UTC');
     } else {
       if (!startDateTime || !endDateTime) {
-        setValidationError('Start and end times are required.');
+        setValidationError(t('Start and end times are required.'));
         return;
       }
       startIso = parseDateTimeInputToIso(startDateTime, timezone);
@@ -223,7 +225,7 @@ export function EventModal({
     }
 
     if (Date.parse(endIso) <= Date.parse(startIso)) {
-      setValidationError('End time must be after start time.');
+      setValidationError(t('End time must be after start time.'));
       return;
     }
 
@@ -288,7 +290,7 @@ export function EventModal({
     <div
       role='dialog'
       aria-modal='true'
-      aria-label={mode === 'create' ? 'Create event' : 'Edit event'}
+      aria-label={mode === 'create' ? t('Create event') : t('Edit event')}
       className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-4'
       onClick={onClose}
     >
@@ -299,10 +301,10 @@ export function EventModal({
         <div className='flex flex-wrap items-center gap-1 px-5 py-3.5 border-b border-slate-100'>
           <h3 className='mr-auto text-sm font-semibold text-slate-900'>
             {mode === 'create'
-              ? 'New Event'
+              ? t('New Event')
               : isReadOnly
-                ? 'Event Details (Read-only)'
-                : 'Edit Event'}
+                ? t('Event Details (Read-only)')
+                : t('Edit Event')}
           </h3>
           {mode === 'edit' && initialEvent && (
             <IcsExportButton key={initialEvent.objectId}
@@ -313,7 +315,7 @@ export function EventModal({
           <button
             type='button'
             onClick={onClose}
-            aria-label='Close modal'
+            aria-label={t('Close modal')}
             className='p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100'
           >
             <X className='w-4 h-4' />
@@ -328,14 +330,14 @@ export function EventModal({
               disabled={isReadOnly}
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
-              placeholder='Add title'
+              placeholder={t('Add title')}
               className='w-full text-base font-medium text-slate-900 placeholder:text-slate-400 border-b border-slate-200 pb-2 focus:outline-none focus:border-brand-600 disabled:bg-transparent'
             />
           </div>
 
           {mode === 'edit' && initialEvent?.isRecurring && !isReadOnly && (
             <div className='rounded-lg bg-slate-50 border border-slate-200 p-2.5 flex items-center justify-between gap-2 text-xs'>
-              <span className='font-medium text-slate-700'>Apply changes to:</span>
+              <span className='font-medium text-slate-700'>{t('Apply changes to:')}</span>
               <div className='inline-flex rounded-md border border-slate-200 bg-white p-0.5'>
                 <button
                   type='button'
@@ -346,7 +348,7 @@ export function EventModal({
                       : 'px-2.5 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900'
                   }
                 >
-                  This event
+                  {t('This event')}
                 </button>
                 <button
                   type='button'
@@ -357,7 +359,7 @@ export function EventModal({
                       : 'px-2.5 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900'
                   }
                 >
-                  Entire series
+                  {t('Entire series')}
                 </button>
               </div>
             </div>
@@ -368,17 +370,17 @@ export function EventModal({
               <label className='block text-xs font-medium text-slate-600 mb-1'>
                 <span className='inline-flex items-center gap-1'>
                   <CalendarIcon className='w-3.5 h-3.5 text-slate-400' />
-                  Calendar
+                  {t('Calendar')}
                 </span>
               </label>
               <select
                 disabled={mode === 'edit' || isReadOnly}
-                aria-label='Calendar'
+                aria-label={t('Calendar')}
                 value={unavailable ? '' : calendarId}
                 onChange={(e) => setCalendarId(e.target.value)}
                 className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white disabled:bg-slate-50 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
               >
-                {unavailable && <option value='' disabled>Select a writable calendar</option>}
+                {unavailable && <option value='' disabled>{t('Select a writable calendar')}</option>}
                 {(mode === 'create' ? writableCalendars : calendars).map((cal) => (
                   <option key={cal.id} value={cal.id}>
                     {cal.displayName}
@@ -388,16 +390,16 @@ export function EventModal({
             </div>
 
             <div>
-              <label className='block text-xs font-medium text-slate-600 mb-1'>Status</label>
+              <label className='block text-xs font-medium text-slate-600 mb-1'>{t('Status')}</label>
               <select
                 disabled={isReadOnly}
                 value={status}
                 onChange={(e) => setStatus(e.target.value as EventStatus)}
                 className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white disabled:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500'
               >
-                <option value='CONFIRMED'>Confirmed</option>
-                <option value='TENTATIVE'>Tentative</option>
-                <option value='CANCELLED'>Cancelled</option>
+                <option value='CONFIRMED'>{t('Confirmed')}</option>
+                <option value='TENTATIVE'>{t('Tentative')}</option>
+                <option value='CANCELLED'>{t('Cancelled')}</option>
               </select>
             </div>
           </div>
@@ -411,7 +413,7 @@ export function EventModal({
                 onChange={(e) => setIsAllDay(e.target.checked)}
                 className='rounded border-slate-300 text-brand-600 focus:ring-brand-500'
               />
-              All-day event
+              {t('All-day event')}
               <span className='text-slate-400 font-normal'>({timezone})</span>
             </label>
 
@@ -419,7 +421,7 @@ export function EventModal({
               <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
                 <div>
                   <label className='block text-[11px] font-medium text-slate-500 mb-1'>
-                    Start date
+                    {t('Start date')}
                   </label>
                   <input
                     type='date'
@@ -431,7 +433,7 @@ export function EventModal({
                 </div>
                 <div>
                   <label className='block text-[11px] font-medium text-slate-500 mb-1'>
-                    End date
+                    {t('End date')}
                   </label>
                   <input
                     type='date'
@@ -445,7 +447,7 @@ export function EventModal({
             ) : (
               <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
                 <div>
-                  <label className='block text-[11px] font-medium text-slate-500 mb-1'>Start</label>
+                  <label className='block text-[11px] font-medium text-slate-500 mb-1'>{t('Start')}</label>
                   <input
                     type='datetime-local'
                     disabled={isReadOnly}
@@ -455,7 +457,7 @@ export function EventModal({
                   />
                 </div>
                 <div>
-                  <label className='block text-[11px] font-medium text-slate-500 mb-1'>End</label>
+                  <label className='block text-[11px] font-medium text-slate-500 mb-1'>{t('End')}</label>
                   <input
                     type='datetime-local'
                     disabled={isReadOnly}
@@ -473,7 +475,7 @@ export function EventModal({
               <label className='block text-xs font-medium text-slate-600'>
                 <span className='inline-flex items-center gap-1'>
                   <Repeat className='w-3.5 h-3.5 text-slate-400' />
-                  Recurrence
+                  {t('Recurrence')}
                 </span>
               </label>
               <div className='grid grid-cols-1 sm:grid-cols-3 gap-2'>
@@ -490,7 +492,7 @@ export function EventModal({
                 >
                   {RECURRENCE_PRESETS.map((p) => (
                     <option key={p.value} value={p.value}>
-                      {p.label}
+                      {t(p.label)}
                     </option>
                   ))}
                 </select>
@@ -505,7 +507,7 @@ export function EventModal({
                     onChange={(e) =>
                       setRecurrence((prev) => ({ ...prev, count: e.target.value }))
                     }
-                    placeholder='Count (forever)'
+                    placeholder={t('Count (forever)')}
                     className='px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
                   />
                 )}
@@ -530,7 +532,7 @@ export function EventModal({
             <label className='block text-xs font-medium text-slate-600 mb-1'>
               <span className='inline-flex items-center gap-1'>
                 <MapPin className='w-3.5 h-3.5 text-slate-400' />
-                Location
+                {t('Location')}
               </span>
             </label>
             <input
@@ -538,19 +540,19 @@ export function EventModal({
               disabled={isReadOnly}
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder='Add location or meeting link'
+              placeholder={t('Add location or meeting link')}
               className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
             />
           </div>
 
           <div>
-            <label className='block text-xs font-medium text-slate-600 mb-1'>Description</label>
+            <label className='block text-xs font-medium text-slate-600 mb-1'>{t('Description')}</label>
             <textarea
               rows={3}
               disabled={isReadOnly}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder='Add notes'
+              placeholder={t('Add notes')}
               className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y'
             />
           </div>
@@ -587,8 +589,8 @@ export function EventModal({
                     <Trash2 className='w-3.5 h-3.5' />
                   )}
                   {initialEvent?.isRecurring && scope === 'this'
-                    ? 'Delete occurrence'
-                    : 'Delete'}
+                    ? t('Delete occurrence')
+                    : t('Delete')}
                 </button>
               )}
             </div>
@@ -599,7 +601,7 @@ export function EventModal({
                 onClick={onClose}
                 className='px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100'
               >
-                Cancel
+                {t('Cancel')}
               </button>
               {!isReadOnly && (
                 <button
@@ -608,7 +610,7 @@ export function EventModal({
                   className='inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-medium bg-brand-600 hover:bg-brand-700 text-white disabled:opacity-60'
                 >
                   {isSaving && <Loader2 className='w-3.5 h-3.5 animate-spin' />}
-                  {mode === 'create' ? 'Create Event' : 'Save Changes'}
+                  {mode === 'create' ? t('Create Event') : t('Save Changes')}
                 </button>
               )}
             </div>

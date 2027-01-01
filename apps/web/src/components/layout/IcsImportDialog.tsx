@@ -1,3 +1,4 @@
+import { t, tn } from '../../lib/i18n';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ICS_IMPORT_MAX_BYTES, ICS_IMPORT_MAX_RESOURCES, type CalendarDto } from '@calvora/shared';
 import { ApiClientError } from '../../api/client';
@@ -12,7 +13,7 @@ interface IcsImportDialogProps {
 const statusLabels = {
   ready: 'Ready', duplicate: 'Duplicate', imported: 'Imported',
   failed: 'Rejected', unconfirmed: 'Unconfirmed', skipped: 'Not sent',
-};
+} as const;
 
 export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -33,8 +34,8 @@ export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDial
   const canPreview = Boolean(destination && ics && !busy && !fileError && !result);
   const error = confirm.error ?? preview.error;
   const message = error instanceof ApiClientError ? error.message : confirm.isError
-    ? 'Could not confirm the import. Sync and check the destination before trying again.'
-    : preview.isError ? 'Could not load a preview. Check your connection and try again.' : null;
+    ? t('Could not confirm the import. Sync and check the destination before trying again.')
+    : preview.isError ? t('Could not load a preview. Check your connection and try again.') : null;
 
   useLayoutEffect(() => {
     const modal = dialog.current!;
@@ -58,7 +59,7 @@ export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDial
     setReading(false);
     if (!file) return;
     if (!file.size || file.size > ICS_IMPORT_MAX_BYTES) {
-      setFileError('Choose a non-empty .ics file of at most 256 KiB.');
+      setFileError(t('Choose a non-empty .ics file of at most 256 KiB.'));
       return;
     }
     const controller = new AbortController();
@@ -68,10 +69,10 @@ export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDial
       const bytes = await file.arrayBuffer();
       if (controller.signal.aborted) return;
       const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      if (!text.trim()) setFileError('The selected file is empty.');
+      if (!text.trim()) setFileError(t('The selected file is empty.'));
       else setIcs(text);
     } catch {
-      if (!controller.signal.aborted) setFileError('Cannot read this file. Select a UTF-8 .ics file.');
+      if (!controller.signal.aborted) setFileError(t('Cannot read this file. Select a UTF-8 .ics file.'));
     } finally {
       if (!controller.signal.aborted) setReading(false);
     }
@@ -100,15 +101,15 @@ export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDial
       }}
       className='max-h-[92dvh] w-[min(34rem,94vw)] overflow-y-auto rounded-2xl bg-white p-0 text-slate-900 shadow-xl backdrop:bg-black/40'>
       <div className='min-w-0 space-y-4 p-4 sm:p-5' aria-busy={busy}>
-        <h2 id='ics-import-title' className='text-lg font-semibold'>Import .ics</h2>
+        <h2 id='ics-import-title' className='text-lg font-semibold'>{t('Import .ics')}</h2>
         {!result && !confirm.isPending && (
           <>
             <div>
-              <label htmlFor='ics-destination' className='block text-sm font-medium'>Destination calendar</label>
+              <label htmlFor='ics-destination' className='block text-sm font-medium'>{t('Destination calendar')}</label>
               <select id='ics-destination' value={destination?.id ?? ''} disabled={busy}
                 className='mt-1 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm'
                 onChange={event => { resetReview(); setCalendarId(event.target.value); }}>
-                <option value='' disabled>Choose a writable calendar</option>
+                <option value='' disabled>{t('Choose a writable calendar')}</option>
                 {calendars.map(calendar => (
                   <option key={calendar.id} value={calendar.id}>
                     {calendar.displayName}{calendars.some(other => other.id !== calendar.id && other.displayName === calendar.displayName) ? ` — ${calendar.href}` : ''}
@@ -116,40 +117,43 @@ export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDial
                 ))}
               </select>
               {destination && !destination.visible && (
-                <p className='mt-1 text-xs text-slate-600'>This calendar is hidden in the current view.</p>
+                <p className='mt-1 text-xs text-slate-600'>{t('This calendar is hidden in the current view.')}</p>
               )}
             </div>
             <div>
-              <label htmlFor='ics-file' className='block text-sm font-medium'>iCalendar file</label>
+              <label htmlFor='ics-file' className='block text-sm font-medium'>{t('iCalendar file')}</label>
               <input id='ics-file' type='file' accept='.ics,text/calendar' disabled={busy}
                 aria-describedby='ics-file-hint' aria-invalid={Boolean(fileError)}
                 className='mt-1 block w-full min-w-0 max-w-full truncate rounded-lg border border-slate-300 p-2 text-sm'
                 onChange={event => void selectFile(event.target.files?.[0])} />
               <p id='ics-file-hint' className='mt-2 text-xs text-slate-600'>
-                UTF-8, up to 256 KiB and {ICS_IMPORT_MAX_RESOURCES} events, series or tasks. Preview sends the file to Calvora without writing to CalDAV.
+                {t('UTF-8, up to 256 KiB and {count} events, series or tasks. Preview sends the file to Calvora without writing to CalDAV.', { count: ICS_IMPORT_MAX_RESOURCES })}
               </p>
             </div>
           </>
         )}
         <div role='status' className='text-sm text-slate-700'>
-          {reading ? 'Reading file…' : preview.isPending ? 'Checking file…' : confirm.isPending
-            ? 'Importing… Keep this window open.' : result
-            ? `${result.items.filter(item => item.status === 'imported').length} imported · ${result.items.filter(item => item.status === 'duplicate').length} duplicates skipped`
-            : reviewed ? (ready ? `${ready} ready to import. Existing UIDs will be skipped, never overwritten.` : 'Nothing new to import. All items already exist.')
-            : 'Only import files you trust. Events may contain reminders and private notes.'}
+          {reading ? t('Reading file…') : preview.isPending ? t('Checking file…') : confirm.isPending
+            ? t('Importing… Keep this window open.') : result
+            ? t('{imported} imported · {duplicates} duplicates skipped', {
+                imported: result.items.filter(item => item.status === 'imported').length,
+                duplicates: result.items.filter(item => item.status === 'duplicate').length,
+              })
+            : reviewed ? (ready ? t('{count} ready to import. Existing UIDs will be skipped, never overwritten.', { count: ready }) : t('Nothing new to import. All items already exist.'))
+            : t('Only import files you trust. Events may contain reminders and private notes.')}
         </div>
         {items && (
-          <ul aria-label={result ? 'Import results' : 'Import preview'}
+          <ul aria-label={result ? t('Import results') : t('Import preview')}
             className='max-h-[34dvh] divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200'>
             {items.map(item => (
               <li key={item.uid} className='p-3 text-sm [overflow-wrap:anywhere]'>
                 <div className='flex flex-wrap items-start justify-between gap-2'>
-                  <span className='min-w-0 flex-1 font-medium'>{item.summary || '(Untitled)'}</span>
-                  <span className='rounded-md bg-slate-100 px-2 py-1 text-xs font-medium'>{statusLabels[item.status]}</span>
+                  <span className='min-w-0 flex-1 font-medium'>{item.summary || t('(Untitled)')}</span>
+                  <span className='rounded-md bg-slate-100 px-2 py-1 text-xs font-medium'>{t(statusLabels[item.status])}</span>
                 </div>
                 <div className='mt-1 flex flex-wrap gap-2 text-xs text-slate-600'>
-                  <span>{item.componentType === 'VEVENT' ? 'Event' : 'Task'}</span>
-                  {item.overrides > 0 && <span>{item.overrides} {item.overrides === 1 ? 'override' : 'overrides'}</span>}
+                  <span>{item.componentType === 'VEVENT' ? t('Event') : t('Task')}</span>
+                  {item.overrides > 0 && <span>{tn('overrides', item.overrides)}</span>}
                 </div>
                 {'message' in item && item.message && <p className='mt-1 text-xs text-slate-700'>{item.message}</p>}
               </li>
@@ -158,23 +162,23 @@ export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDial
         )}
         {(incomplete || (!result && !confirm.isPending && (unavailable || fileError || message))) && (
           <p role='alert' className='rounded-lg bg-red-50 p-3 text-sm text-red-800 [overflow-wrap:anywhere]'>
-            {incomplete ? 'Import stopped. Confirmed items were kept. Sync before retrying.'
-              : unavailable ? 'This calendar is no longer writable. Choose another destination.' : fileError || message}
+            {incomplete ? t('Import stopped. Confirmed items were kept. Sync before retrying.')
+              : unavailable ? t('This calendar is no longer writable. Choose another destination.') : fileError || message}
           </p>
         )}
         <div className='flex flex-wrap justify-end gap-2 text-sm font-medium'>
           <button type='button' disabled={confirm.isPending} onClick={onClose}
             className='rounded-lg px-3 py-2 text-slate-700 hover:bg-slate-100 disabled:opacity-50'>
-            {result ? 'Done' : 'Cancel'}
+            {result ? t('Done') : t('Cancel')}
           </button>
           {!result && !confirm.isPending && !reviewed && (
             <button type='button' disabled={!canPreview} onClick={showPreview}
-              className='rounded-lg bg-brand-600 px-4 py-2 text-white hover:bg-brand-700 disabled:opacity-50'>Preview</button>
+              className='rounded-lg bg-brand-600 px-4 py-2 text-white hover:bg-brand-700 disabled:opacity-50'>{t('Preview')}</button>
           )}
           {!result && reviewed && ready > 0 && (
             <button type='button' disabled={!canPreview} onClick={submitImport}
               className='rounded-lg bg-brand-600 px-4 py-2 text-white hover:bg-brand-700 disabled:opacity-50'>
-              Import {ready} {ready === 1 ? 'item' : 'items'}
+              {tn('import items', ready)}
             </button>
           )}
         </div>

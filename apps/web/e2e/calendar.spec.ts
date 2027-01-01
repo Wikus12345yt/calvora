@@ -98,12 +98,12 @@ test('creates, reloads, edits and deletes an event and manages a task', async ({
   await write(page, 'DELETE', 'events/', () => modal.getByRole('button', { name: 'Delete' }).click());
   await write(page, 'PATCH', 'todos/', () => row.getByLabel('Mark task complete').click());
   await expect(row).toBeHidden();
-  await page.getByRole('button', { name: 'completed', exact: true }).click();
+  await page.getByRole('button', { name: 'Completed', exact: true }).click();
   await write(page, 'DELETE', 'todos/', () => row.getByLabel('Delete task').click());
   await page.reload();
   await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
   await expect(page.getByText(`${event} edited`, { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'completed', exact: true }).click();
+  await page.getByRole('button', { name: 'Completed', exact: true }).click();
   await expect(row).toHaveCount(0);
   await page.getByTitle('Disconnect (testuser)').click();
   await expect(page.getByLabel('Username')).toBeVisible();
@@ -377,6 +377,25 @@ test.describe('calendar editors', () => {
       // Other tests share this session and expect the week view.
       await write(page, 'PATCH', 'auth/preferences', () => view('Week').click());
     }
+  });
+
+  test('switches the interface to Polish and remembers the choice', async ({ page }) => {
+    await page.setViewportSize({ width: 1360, height: 850 });
+    await page.goto('/');
+    await page.getByLabel('Language').selectOption('pl');
+    try {
+      await page.reload();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'pl');
+      const views = page.getByRole('group', { name: 'Widok kalendarza' });
+      await expect(views.getByRole('button', { name: 'Tydzień' })).toBeVisible();
+      await page.getByRole('button', { name: 'Nowe wydarzenie', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: 'Utwórz wydarzenie' });
+      await expect(editor.getByPlaceholder('Dodaj tytuł')).toBeVisible();
+      await editor.getByRole('button', { name: 'Anuluj' }).click();
+    } finally {
+      await page.getByLabel('Język').selectOption('en');
+    }
+    await expect(page.getByRole('button', { name: 'New event', exact: true })).toBeVisible();
   });
 
   test('creates and renames a real calendar, preserving its draft across background sync', async ({ page }) => {

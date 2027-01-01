@@ -1,15 +1,16 @@
-const UNITS: Array<[minutes: number, name: string]> = [
-  [10_080, 'week'],
-  [1440, 'day'],
-  [60, 'hour'],
-  [1, 'minute'],
+import { t, tn } from './i18n';
+
+const UNITS: Array<[minutes: number, label: 'weeks before' | 'days before' | 'hours before' | 'minutes before']> = [
+  [10_080, 'weeks before'],
+  [1440, 'days before'],
+  [60, 'hours before'],
+  [1, 'minutes before'],
 ];
 
 export function formatReminder(minutes: number): string {
-  if (minutes === 0) return 'At start time';
-  const [size, name] = UNITS.find(([unit]) => minutes % unit === 0) ?? [1, 'minute'];
-  const count = minutes / size;
-  return `${count} ${name}${count === 1 ? '' : 's'} before`;
+  if (minutes === 0) return t('At start time');
+  const [size, label] = UNITS.find(([unit]) => minutes % unit === 0) ?? [1, 'minutes before'];
+  return tn(label, minutes / size);
 }
 
 /**

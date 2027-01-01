@@ -1,3 +1,4 @@
+import { t, useLanguage } from '../../lib/i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CalendarDto, EventOccurrenceDto } from '@calvora/shared';
 import { CheckSquare, Repeat } from 'lucide-react';
@@ -66,6 +67,7 @@ export function TimeGridView({
     return () => window.clearInterval(timer);
   }, []);
 
+  const language = useLanguage();
   const dayColumns = useMemo(() => {
     return days.map((dateKey) => {
       const bounds = getDayBoundsUtcMs(dateKey, timezone);
@@ -85,7 +87,7 @@ export function TimeGridView({
         positioned,
       };
     });
-  }, [days, occurrences, timezone, todayDateKey]);
+  }, [language, days, occurrences, timezone, todayDateKey]);
 
   const hasAnyAllDay = dayColumns.some((col) => col.allDay.length > 0);
   const nowParts = getZonedParts(nowMs, timezone);
@@ -122,7 +124,7 @@ export function TimeGridView({
           <div className='sticky top-0 z-30 bg-white'>
             <div className='grid border-b border-slate-200 bg-white' style={gridColsStyle}>
               <div className='sticky left-0 z-40 bg-white border-r border-slate-200 px-1.5 py-2 flex items-end justify-end'>
-                <span className='text-[10px] font-medium text-slate-400 uppercase'>Time</span>
+                <span className='text-[10px] font-medium text-slate-400 uppercase'>{t('Time')}</span>
               </div>
               {dayColumns.map((col) => {
                 const badgeCls = col.isToday
@@ -154,7 +156,7 @@ export function TimeGridView({
                 style={gridColsStyle}
               >
                 <div className='sticky left-0 z-40 bg-slate-50 border-r border-slate-200 px-1.5 py-1.5 text-[10px] text-slate-400 text-right'>
-                  All-day
+                  {t('All-day')}
                 </div>
                 {dayColumns.map((col) => (
                   <div
@@ -282,7 +284,7 @@ export function TimeGridView({
                     {...eventHandlers(ev, col.dateKey, pos.startMin, canMove)}
                     data-event-id={ev.id}
                     data-sync-status={ev.syncStatus}
-                    title={`${ev.summary} · ${timeRange}${canMove ? ' · Drag to move' : ''}`}
+                    title={`${ev.summary} · ${timeRange}${canMove ? ` · ${t('Drag to move')}` : ''}`}
                     style={{
                       top: topPx + 1,
                       height: heightPx,
@@ -318,7 +320,7 @@ export function TimeGridView({
                       <span
                         data-resize='end'
                         aria-hidden='true'
-                        title='Drag to resize'
+                        title={t('Drag to resize')}
                         className='absolute bottom-0 inset-x-0 h-2 flex items-end justify-center cursor-ns-resize touch-none'
                       >
                         <span className='w-6 h-0.5 mb-0.5 rounded-full bg-slate-500/60' />

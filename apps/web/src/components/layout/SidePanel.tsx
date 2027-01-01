@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
@@ -37,7 +38,7 @@ export function SidePanel({ title, docked, open, onClose, children }: SidePanelP
   return (
     <dialog
       ref={dialog}
-      aria-label={title}
+      aria-label={t(title)}
       onCancel={onClose}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -47,8 +48,8 @@ export function SidePanel({ title, docked, open, onClose, children }: SidePanelP
     >
       <div className='flex h-full flex-col'>
         <div className='flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-2'>
-          <h2 className='font-semibold'>{title}</h2>
-          <button type='button' aria-label={'Close ' + title.toLowerCase()} onClick={onClose}
+          <h2 className='font-semibold'>{t(title)}</h2>
+          <button type='button' aria-label={t(title === 'Tasks' ? 'Close tasks' : 'Close calendars')} onClick={onClose}
             className='rounded-lg p-2 text-slate-600 hover:bg-slate-100'>
             <X className='h-5 w-5' />
           </button>

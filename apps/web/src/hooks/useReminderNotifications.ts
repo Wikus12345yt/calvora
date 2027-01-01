@@ -1,3 +1,4 @@
+import { getLanguage, t } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { useEventsQuery } from '../api/queries';
 import { findDueReminders } from '../lib/notifications';
@@ -70,7 +71,7 @@ export function useReminderNotifications(
       const due = findDueReminders(current.occurrences, previousCheck, now, current.timezone);
       previousCheck = now;
       for (const { tag, occurrence, startMs } of due) {
-        const when = new Intl.DateTimeFormat(undefined, {
+        const when = new Intl.DateTimeFormat(getLanguage() === 'pl' ? 'pl-PL' : undefined, {
           dateStyle: 'medium',
           ...(occurrence.isAllDay ? {} : { timeStyle: 'short' as const }),
           ...(occurrence.isAllDay ? {} : { hour12: current.timeFormat === '12h' }),
@@ -78,7 +79,7 @@ export function useReminderNotifications(
         }).format(startMs);
         try {
           // The same tag in several tabs replaces the notification instead of repeating it.
-          const notification = new Notification(occurrence.summary || 'Untitled event', {
+          const notification = new Notification(occurrence.summary || t('Untitled event'), {
             tag, body: when, icon: '/assets/calvora.svg',
           });
           notification.onclick = () => {
@@ -89,7 +90,7 @@ export function useReminderNotifications(
           // Some mobile browsers expose the API but do not allow pages to show notifications.
           savePreference(key, false);
           setWanted(false);
-          current.onError('This browser cannot show reminder notifications.');
+          current.onError(t('This browser cannot show reminder notifications.'));
           return;
         }
       }
@@ -106,7 +107,7 @@ export function useReminderNotifications(
     if (next) {
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
-        onError('Notifications are blocked. Allow them for this site in your browser settings.');
+        onError(t('Notifications are blocked. Allow them for this site in your browser settings.'));
         return;
       }
     }

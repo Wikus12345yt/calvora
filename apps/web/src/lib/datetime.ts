@@ -1,3 +1,5 @@
+import { getLanguage, getLocale, t } from './i18n';
+
 export interface ZonedDateParts {
   year: number;
   month: number;
@@ -309,7 +311,7 @@ export function formatHeaderRangeLabel(
   const safeTz = isValidTimezone(timeZone) ? timeZone : 'UTC';
   if (view === 'day') {
     const { startMs } = getDayBoundsUtcMs(anchorDateKey, safeTz);
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat(getLocale(), {
       timeZone: safeTz,
       weekday: 'long',
       month: 'long',
@@ -320,7 +322,7 @@ export function formatHeaderRangeLabel(
   if (view === 'month') {
     const { year, month } = parseDateKey(anchorDateKey);
     const mid = zonedDateTimeToUtcMs(year, month, 15, 12, 0, safeTz);
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat(getLocale(), {
       timeZone: safeTz,
       month: 'long',
       year: 'numeric',
@@ -331,7 +333,12 @@ export function formatHeaderRangeLabel(
   const l = parseDateKey(days[6]!);
   const firstMid = zonedDateTimeToUtcMs(f.year, f.month, f.day, 12, 0, safeTz);
   const lastMid = zonedDateTimeToUtcMs(l.year, l.month, l.day, 12, 0, safeTz);
-  const monthFmt = new Intl.DateTimeFormat('en-US', { timeZone: safeTz, month: 'short' });
+  if (getLanguage() === 'pl') {
+    return new Intl.DateTimeFormat('pl-PL', {
+      timeZone: safeTz, day: 'numeric', month: 'short', year: 'numeric',
+    }).formatRange(firstMid, lastMid);
+  }
+  const monthFmt = new Intl.DateTimeFormat(getLocale(), { timeZone: safeTz, month: 'short' });
   const firstMonth = monthFmt.format(new Date(firstMid));
   const lastMonth = monthFmt.format(new Date(lastMid));
 
@@ -347,7 +354,7 @@ export function formatHeaderRangeLabel(
 export function formatShortDayLabel(dateKey: string): { weekday: string; day: number } {
   const { year, month, day } = parseDateKey(dateKey);
   const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  const weekday = new Intl.DateTimeFormat('en-US', {
+  const weekday = new Intl.DateTimeFormat(getLocale(), {
     timeZone: 'UTC',
     weekday: 'short',
   }).format(dt);
@@ -355,15 +362,15 @@ export function formatShortDayLabel(dateKey: string): { weekday: string; day: nu
 }
 
 export function formatRelativeSyncTime(timestampMs: number | null): string {
-  if (!timestampMs) return 'Never synced';
+  if (!timestampMs) return t('Never synced');
   const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
-  if (diffSec < 10) return 'Just now';
-  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 10) return t('Just now');
+  if (diffSec < 60) return t('{count}s ago', { count: diffSec });
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 60) return t('{count}m ago', { count: diffMin });
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return new Date(timestampMs).toLocaleDateString();
+  if (diffHr < 24) return t('{count}h ago', { count: diffHr });
+  return new Date(timestampMs).toLocaleDateString(getLanguage() === 'pl' ? 'pl-PL' : undefined);
 }
 
 export interface PositionedEvent<T> {
