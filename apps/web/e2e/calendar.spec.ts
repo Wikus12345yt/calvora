@@ -193,6 +193,64 @@ test.describe('calendar editors', () => {
     await expect(page.getByText(event, { exact: true })).toHaveCount(0);
   });
 
+  test('shows an opted-in reminder once and remembers the choice after a reload', async ({ page }) => {
+    // Record notifications in the page: headless browsers have no notification centre to inspect.
+    await page.addInitScript(() => {
+      const shown: string[] = [];
+      class FakeNotification {
+        static permission = 'granted';
+        static requestPermission = async () => 'granted';
+        onclick: (() => void) | null = null;
+        constructor(title: string) { shown.push(title); }
+        close() {}
+      }
+      Object.assign(window, { Notification: FakeNotification, shownNotifications: shown });
+    });
+    const shown = () => page.evaluate(() =>
+      (window as unknown as { shownNotifications: string[] }).shownNotifications);
+    // At a full hour, a new event defaults to 30 minutes later.
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    tomorrow.setUTCHours(8, 0, 0, 0);
+    await page.clock.install({ time: tomorrow });
+    await page.goto('/');
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+
+    const event = `Notify ${crypto.randomUUID().slice(0, 8)}`;
+    await page.keyboard.press('n');
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('combobox', { name: 'Calendar', exact: true }).selectOption({ label: 'Calvora Dev' });
+    await modal.getByPlaceholder('Add title').fill(event);
+    await modal.getByLabel('Add reminder').selectOption({ label: '15 minutes before' });
+    const optIn = modal.getByRole('checkbox', { name: /Show notifications for all visible calendars/ });
+    await expect(optIn).not.toBeChecked();
+    await optIn.click();
+    await expect(optIn).toBeChecked();
+    await write(page, 'POST', 'events', () => modal.getByRole('button', { name: 'Create Event' }).click());
+    await expect(modal).toBeHidden();
+
+    // The reminder query covers a month, unlike the visible week.
+    const loaded = page.waitForResponse(r => {
+      const url = new URL(r.url());
+      return url.pathname === '/api/events' && Date.parse(url.searchParams.get('end') ?? '') -
+        Date.parse(url.searchParams.get('start') ?? '') > 20 * 86_400_000;
+    });
+    await page.reload();
+    expect((await loaded).status()).toBe(200);
+    await expect(page.getByText(event, { exact: true })).toBeVisible();
+    expect(await shown()).not.toContain(event);
+    await page.clock.fastForward(16 * 60_000);
+    await expect.poll(async () => (await shown()).filter(title => title === event)).toHaveLength(1);
+    await page.clock.fastForward(60_000);
+    expect((await shown()).filter(title => title === event)).toHaveLength(1);
+
+    await page.getByText(event, { exact: true }).click();
+    await expect(optIn).toBeChecked();
+    await optIn.click();
+    await expect(optIn).not.toBeChecked();
+    await write(page, 'DELETE', 'events/', () => modal.getByRole('button', { name: 'Delete', exact: true }).click());
+    await expect(page.getByText(event, { exact: true })).toHaveCount(0);
+  });
+
   test('creates and renames a real calendar, preserving its draft across background sync', async ({ page }) => {
     await page.clock.install();
     await page.goto('/');

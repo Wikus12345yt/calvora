@@ -11,6 +11,7 @@ import { Calendar as CalendarIcon, Loader2, MapPin, Repeat, Trash2, X } from 'lu
 import { IcsExportButton } from '../layout/IcsExportButton';
 import { ReminderFields } from './ReminderFields';
 import { changedReminders } from '../../lib/reminders';
+import type { ReminderNotifications } from '../../hooks/useReminderNotifications';
 import {
   addDaysToDateKey,
   dateKeyToStartOfDayIso,
@@ -45,6 +46,7 @@ interface EventModalProps {
   isSaving: boolean;
   isDeleting: boolean;
   errorMessage: string | null;
+  notifications: ReminderNotifications;
   onClose: () => void;
   onCreate: (input: CreateEventRequest) => void;
   onUpdate: (uid: string, input: UpdateEventRequest) => void;
@@ -82,6 +84,7 @@ export function EventModal({
   isSaving,
   isDeleting,
   errorMessage,
+  notifications,
   onClose,
   onCreate,
   onUpdate,
@@ -555,6 +558,7 @@ export function EventModal({
             otherAlarms={mode === 'edit' ? initialEvent?.otherAlarms ?? 0 : 0}
             disabled={isReadOnly}
             onChange={setReminders}
+            notifications={notifications}
           />
 
           {combinedError && (

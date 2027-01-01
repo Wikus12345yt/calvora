@@ -43,6 +43,7 @@ import { SearchModal } from './components/search/SearchModal';
 import { TodoSidebar } from './components/todos/TodoSidebar';
 import { useAutoSync } from './hooks/useAutoSync';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { useReminderNotifications } from './hooks/useReminderNotifications';
 import type { ComputedTimeRange, DraggedTodoPayload } from './lib/dnd';
 import {
   addDaysToDateKey,
@@ -198,6 +199,12 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     setNotice({ kind, message });
   }, []);
   const { handleSync, isSyncing } = useAutoSync(sessionData.session.id, showNotice);
+  const notifications = useReminderNotifications(
+    sessionData.account.id,
+    timezone,
+    visibleEventCalendarIds,
+    (message) => showNotice('error', message),
+  );
 
   useEffect(() => {
     if (!notice) return;
@@ -670,6 +677,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         isSaving={createEventMutation.isPending || updateEventMutation.isPending}
         isDeleting={deleteEventMutation.isPending}
         errorMessage={modalError}
+        notifications={notifications}
         onClose={() => setModalState({ open: false })}
         onCreate={handleCreateEvent}
         onUpdate={handleUpdateEvent}

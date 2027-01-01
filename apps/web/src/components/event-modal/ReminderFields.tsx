@@ -1,6 +1,7 @@
 import { MAX_REMINDERS } from '@calvora/shared';
 import { Bell, X } from 'lucide-react';
 import { formatReminder } from '../../lib/reminders';
+import type { ReminderNotifications } from '../../hooks/useReminderNotifications';
 
 const PRESETS = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10_080];
 
@@ -8,10 +9,11 @@ interface ReminderFieldsProps {
   value: number[];
   otherAlarms: number;
   disabled: boolean;
+  notifications: ReminderNotifications;
   onChange: (value: number[]) => void;
 }
 
-export function ReminderFields({ value, otherAlarms, disabled, onChange }: ReminderFieldsProps) {
+export function ReminderFields({ value, otherAlarms, disabled, notifications, onChange }: ReminderFieldsProps) {
   const available = PRESETS.filter((minutes) => !value.includes(minutes));
   return (
     <div className='space-y-2'>
@@ -58,6 +60,24 @@ export function ReminderFields({ value, otherAlarms, disabled, onChange }: Remin
             </option>
           ))}
         </select>
+      )}
+      {notifications.supported ? (
+        <label className='flex items-start gap-2 text-xs text-slate-700'>
+          <input
+            type='checkbox'
+            checked={notifications.enabled}
+            onChange={(e) => notifications.setEnabled(e.target.checked)}
+            className='mt-0.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500'
+          />
+          <span>
+            Show notifications for all visible calendars in this browser
+            <span className='block text-[11px] text-slate-500'>Works only while Calvora is open.</span>
+          </span>
+        </label>
+      ) : (
+        <p className='text-[11px] text-slate-500'>
+          Browser notifications need HTTPS and a supported browser. Reminders are still saved to the calendar.
+        </p>
       )}
       {otherAlarms > 0 && (
         <p className='text-[11px] text-slate-500'>
