@@ -11,6 +11,7 @@ import { createHealthRoutes } from './routes/health.js';
 import { createAuthRoutes } from './routes/auth.js';
 import { createCalendarRoutes } from './routes/calendars.js';
 import { createSyncRoutes } from './routes/sync.js';
+import { createSearchRoutes } from './routes/search.js';
 import { createEventRoutes } from './routes/events.js';
 import { createTodoRoutes } from './routes/todos.js';
 import { createConflictRoutes } from './routes/conflicts.js';
@@ -173,6 +174,7 @@ export function createApp(options: AppDeps): Hono<AppBindings> {
   app.route('/api/auth', createAuthRoutes(deps));
   app.route('/api/calendars', createCalendarRoutes(deps));
   app.route('/api/sync', createSyncRoutes(deps));
+  app.route('/api/search', createSearchRoutes(deps));
   app.route('/api/events', createEventRoutes(deps));
   app.route('/api/todos', createTodoRoutes(deps));
   app.route('/api/conflicts', createConflictRoutes(deps));

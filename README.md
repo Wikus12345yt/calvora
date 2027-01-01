@@ -13,6 +13,9 @@
   <a href="https://github.com/Wikus12345yt/calvora/releases">Releases</a> ·
   <a href="LICENSE">MIT License</a> ·
   <a href="docs/ARCHITECTURE_PHASE_1.md">Architecture</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="SECURITY.md">Security</a> ·
   <a href="#project-roadmap">Roadmap</a>
 </p>
 
@@ -40,6 +43,8 @@
 </details>
 
 ## Deploy with Docker Compose
+
+> **Development version:** The source tree includes the upcoming `v0.2.0` improvements. The published `0.1.0` image does not include Digest authentication, instant search, or background sync. Build from source to try these features.
 
 Calvora is a **client**, not a CalDAV server. Use an existing CalDAV account, or try the [development stack with Radicale](#run-locally-with-docker). The production image serves the React app and `/api` from one Node.js process. No separate Vite server is needed.
 
@@ -89,9 +94,11 @@ The build runs on the builder's architecture. Cross-building requires the `bette
 | Server | URL example | Verified configuration |
 | --- | --- | --- |
 | Radicale | `https://dav.example.org/` | Login, discovery, event and task writes, external edits, ETag conflicts and sync. The development stack includes a test instance. |
-| Baïkal 0.10.1 | `https://dav.example.org/dav.php/` | HTTP Basic authentication, SQLite, default calendar. Tested discovery, a task and its linked event, rescheduling, an external edit, incremental sync and deletion. |
+| Baïkal 0.10.1 | `https://dav.example.org/dav.php/` | HTTP Basic and Digest with SQLite. The Digest integration suite checks authentication, discovery, event creation, external edits, incremental sync, search and deletion. |
 
-Calvora sends HTTP Basic credentials. For Baïkal, select **Basic** under DAV authentication and use HTTPS. Digest-only authentication is not supported. Include any installation subdirectory before `dav.php/`.
+Calvora supports HTTP Basic and Digest authentication. It initially sends Basic credentials and retries with Digest when the server returns a supported `401` challenge. Baïkal users can keep the default Digest setting. Include any installation subdirectory before `dav.php/`.
+
+**Use HTTPS for both the web application and CalDAV server.** Digest negotiation is not a replacement for transport encryption. Supported Digest challenges include MD5, SHA-256 and SHA-512-256, their session variants, `qop=auth` and legacy challenges without `qop`. Servers requiring only `auth-int` are not supported.
 
 ### Backups and upgrades
 
@@ -155,6 +162,16 @@ docker compose -f docker-compose.dev.yml exec server pnpm test:e2e
 
 `pnpm test` runs Vitest without a live CalDAV server. `test:integration` uses an in-memory SQLite database and real Radicale, including an independent HTTP client for concurrent edits. `test:e2e` drives Chromium through Vite and the running API using the default Docker URL and test account.
 
+To include the disposable Baïkal Digest server used in CI, start the development stack with both Compose files:
+
+```sh
+docker compose -f docker-compose.dev.yml -f docker-compose.baikal.yml up -d --wait
+docker compose -f docker-compose.dev.yml -f docker-compose.baikal.yml exec -T server pnpm test:integration
+docker compose -f docker-compose.dev.yml -f docker-compose.baikal.yml down
+```
+
+Baïkal is available only within the Compose network at `http://baikal/dav.php/` with the same disposable credentials as Radicale. Its database is ephemeral. Without this override, the Baïkal test is skipped.
+
 ---
 
 ## Why Calvora?
@@ -173,16 +190,19 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 ## Key Capabilities
 
 ### 1. CalDAV Connectivity & Security
+- **Basic and Digest authentication:** Automatic negotiation, cached Digest challenges and stale nonce refresh. No authentication mode selection is required.
 - **Auto-discovery (`PROPFIND`):** Connect using a CalDAV server URL, username, and password; automatically resolves current-user-principal and `calendar-home-set`.
 - **Encrypted credentials at rest:** CalDAV passwords are encrypted in SQLite using **AES-256-GCM** with an HKDF-derived key from `APP_SECRET` and per-record random 96-bit IVs.
 - **Hardened backend sessions:** Browser clients authenticate through opaque random tokens stored in `HttpOnly`, `SameSite=Lax` cookies (only SHA-256 digests are persisted in SQLite).
 
 ### 2. Incremental Sync Engine & SQLite Cache
+- **Background sync:** While signed in, online and viewing the tab, Calvora checks for changes every two minutes. Returning to the tab or reconnecting also triggers a check, subject to a 30-second cooldown. Automatic checks skip pending writes and overlapping syncs. Successful background refreshes are silent; errors and new conflicts are surfaced. Manual sync remains available.
 - **Incremental sync:** Uses `DAV:sync-token` (RFC 6578) where supported, with automatic fallback to `cs:getctag` and `DAV:getetag` diffing.
 - **Dual storage model:** Stores raw `.ics` payloads in `calendar_objects` while indexing normalized UTC bounds and recurrence metadata (`start_at_utc`, `end_at_utc`, `rrule`, `recurrence_until_utc`) in dedicated tables.
 - **Conflict protection:** Conditional writes send `If-Match: "<etag>"` (or `If-None-Match: *` on creation). A `412 Precondition Failed` surfaces in the conflict modal (`keep_local` / `keep_remote`), and a full refresh never discards an unresolved local draft.
 
 ### 3. Modern Calendar & Time-Blocking UI
+- **Instant search:** Press `/`, `Ctrl+K` or `Cmd+K`, or use the search button. Search cached event titles, descriptions and locations, plus task titles and descriptions, including completed tasks. Enter 2–120 characters. Results are scoped to your account, exclude events from hidden calendars, and show up to 30 matches. Use `↑` / `↓`, `Enter` and `Esc` to navigate, open or close results. Results refresh after sync without clearing the search field. Recurring series are searched through their stored master and overrides, not every generated occurrence.
 - **Responsive layout:** Calendar settings and tasks are docked on wide screens and open as drawers on smaller screens. Use the task's **Time-block** button when the task drawer is open.
 - **Light and dark modes:** Calvora follows the device theme initially. Use the sun or moon button to switch and save your preference in this browser.
 - **Week (default), Day, and Month views** with a selectable IANA time zone.
@@ -203,7 +223,7 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 | **CalDAV & iCalendar** | Typed HTTP/XML CalDAV client + `ical.js` |
 | **Validation** | Zod schemas shared across frontend and backend |
 | **Frontend** | React, Vite, TypeScript (strict), Tailwind CSS, TanStack Query |
-| **Testing** | Vitest (backend & frontend unit tests + live Radicale integration suite) + Playwright (Chromium E2E) |
+| **Testing** | Vitest (backend & frontend unit tests + live Radicale and Baïkal integration suites) + Playwright (Chromium E2E) |
 | **Development** | Docker Compose (`docker-compose.dev.yml`) with Node.js 22 and Radicale |
 | **Deployment** | Multi-stage Docker build, non-root Node.js 22 runtime and SQLite volume |
 
@@ -234,7 +254,7 @@ Calvora enforces strict one-way layering (`CalDAV Client -> Sync & Cache Service
                               ▼
 ┌────────────────────────────────────────────────────────────┐
 │                   Typed CalDAV Client                      │
-│         HTTP/XML · Basic Auth · If-Match / If-None-Match   │
+│     HTTP/XML · Basic / Digest · If-Match / If-None-Match   │
 └─────────────────────────────┬──────────────────────────────┘
                               │
                               ▼
@@ -250,26 +270,32 @@ For the complete Phase 1 specification—including the monorepo tree, Drizzle SQ
 ```text
 calvora/
 ├── .github/
-│   └── workflows/ci.yml         # CI (audit, typecheck, unit, Radicale, Playwright) + GHCR release publish
+│   ├── dependabot.yml           # Weekly dependency update checks
+│   └── workflows/ci.yml         # CI, Radicale + Baïkal, Playwright and GHCR release publishing
 ├── apps/
 │   ├── server/                  # Hono REST API, CalDAV client, Sync engine, Drizzle SQLite
 │   └── web/                     # React + Vite + Tailwind + TanStack Query frontend
 ├── packages/
 │   └── shared/                  # Zod schemas, API contracts, shared domain types
 ├── docker/
+│   ├── baikal/                  # Disposable Digest integration fixture
 │   └── radicale/                # Pre-configured Radicale server for local dev & tests
 ├── docs/
+│   ├── TODO_V0_2.md             # Development checklist and future improvements
 │   ├── screenshots/             # Desktop and mobile UI previews (light & dark themes)
 │   └── ARCHITECTURE_PHASE_1.md  # Phase 1 architecture, DB schema, and API contract
 ├── Dockerfile                   # Build React and the Hono API, package runtime dependencies
 ├── docker-compose.yml           # Single-container deployment
 ├── docker-compose.dev.yml       # Local development stack (Calvora + Radicale)
+├── docker-compose.baikal.yml    # Optional Baïkal Digest test service
 └── pnpm-workspace.yaml
 ```
 
 ---
 
 ## Project Roadmap
+
+See the [v0.2.0 checklist and future backlog](docs/TODO_V0_2.md) for the current development status. Release history is maintained in the [changelog](CHANGELOG.md).
 
 - [x] **Phase 1 — Architecture & Contracts:** Monorepo directory layout, Drizzle SQLite schema, REST API contract, and CalDAV sync + lossless `.ics` design (`docs/ARCHITECTURE_PHASE_1.md`).
 - [x] **Phase 2 — Backend Foundation & Sync Engine:** Workspace setup, `docker-compose.dev.yml` with Radicale, typed CalDAV client, SQLite cache & sync service, Hono API, and Vitest unit tests.
@@ -281,6 +307,10 @@ calvora/
 ---
 
 ## Security & Privacy
+
+- **Connection throttling:** `POST /api/auth/connect` permits 10 attempts per rolling 60 seconds per direct TCP peer, per server process. Excess attempts return `429` and `Retry-After`. Forwarded client IP headers are not trusted. Users behind the same reverse proxy share a bucket; configure additional per-client protection at the proxy.
+- **Session cleanup:** Expired session records are removed at startup, on successful login, when an expired token is presented and during an hourly sweep. This does not delete cached calendars or stored account credentials.
+- **Search privacy:** Search runs on the local SQLite cache and does not send queries to the CalDAV server. Search terms appear in request URLs; redact query strings in reverse proxy access logs.
 
 - **Production Compose:** The process runs as `node` with a read-only root filesystem, all Linux capabilities dropped, and a writable `/data` volume. The session cookie defaults to `Secure`.
 - **Trusted upstreams:** Keep the instance private, configure `CALDAV_ALLOWED_ORIGINS` and limit outbound network access to trusted servers. The allowlist is not a substitute for access controls, DNS security or a firewall. HTTP Basic credentials must travel over HTTPS outside isolated development networks.

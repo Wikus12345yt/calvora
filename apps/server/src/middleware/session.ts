@@ -21,6 +21,7 @@ export interface AppVariables {
 }
 
 export interface AppBindings {
+  Bindings: { incoming?: { socket: { remoteAddress?: string } } };
   Variables: AppVariables;
 }
 

@@ -3,6 +3,7 @@ import type { CalendarView } from '@calvora/shared';
 
 export interface KeyboardShortcutsOptions {
   enabled: boolean;
+  onSearch: () => void;
   onNewEvent: () => void;
   onToday: () => void;
   onSwitchView: (view: CalendarView) => void;
@@ -19,16 +20,21 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
-  const { enabled, onNewEvent, onToday, onSwitchView, onPrevious, onNext } = options;
+  const { enabled, onSearch, onNewEvent, onToday, onSwitchView, onPrevious, onNext } = options;
 
   useEffect(() => {
     if (!enabled) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (isEditableTarget(event.target)) return;
-
+      if (event.defaultPrevented || event.isComposing || event.altKey || isEditableTarget(event.target)) return;
       const key = event.key.toLowerCase();
+      const modifier = event.metaKey || event.ctrlKey;
+      if (!event.shiftKey && (modifier ? key === 'k' : key === '/')) {
+        event.preventDefault();
+        if (!event.repeat) onSearch();
+        return;
+      }
+      if (modifier) return;
       switch (key) {
         case 'n':
           event.preventDefault();
@@ -69,5 +75,5 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [enabled, onNewEvent, onToday, onSwitchView, onPrevious, onNext]);
+  }, [enabled, onSearch, onNewEvent, onToday, onSwitchView, onPrevious, onNext]);
 }

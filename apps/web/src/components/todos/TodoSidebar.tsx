@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
   CalendarDto,
   CreateTodoRequest,
@@ -20,6 +20,8 @@ import { dateKeyToStartOfDayIso, formatDateKey, getZonedParts } from '../../lib/
 import { serializeDraggedTodo, setActiveDraggedTodo, TODO_DRAG_MIME } from '../../lib/dnd';
 
 interface TodoSidebarProps {
+  focusObjectId: string | null;
+  onFocusHandled: () => void;
   todos: TodoDto[];
   calendars: CalendarDto[];
   timezone: string;
@@ -41,6 +43,8 @@ function formatDueDate(dueAtUtc: number | null, timezone: string): string | null
 }
 
 export function TodoSidebar({
+  focusObjectId,
+  onFocusHandled,
   todos,
   calendars,
   timezone,
@@ -61,6 +65,7 @@ export function TodoSidebar({
     [calendars],
   );
 
+  const focusedRow = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<FilterTab>('open');
   const [newSummary, setNewSummary] = useState('');
   const [selectedCalId, setSelectedCalId] = useState('');
@@ -90,6 +95,21 @@ export function TodoSidebar({
         return a.summary.localeCompare(b.summary);
       });
   }, [todos, filter]);
+
+  useEffect(() => {
+    if (!focusObjectId || isLoading) return;
+    if (!focusedRow.current && filter !== 'all') {
+      setFilter('all');
+      return;
+    }
+    // The mobile dialog must be open before focus can move into it.
+    const frame = requestAnimationFrame(() => {
+      focusedRow.current?.focus({ preventScroll: true });
+      focusedRow.current?.scrollIntoView({ block: 'nearest' });
+      onFocusHandled();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusObjectId, filter, isLoading, onFocusHandled]);
 
   const openCount = useMemo(
     () => todos.filter((t) => t.status !== 'COMPLETED' && t.status !== 'CANCELLED').length,
@@ -253,6 +273,8 @@ export function TodoSidebar({
               return (
                 <div
                   key={todo.id}
+                  ref={todo.objectId === focusObjectId ? focusedRow : undefined}
+                  tabIndex={-1}
                   className='rounded-xl bg-white border border-brand-300 shadow-sm p-2.5 space-y-2'
                 >
                   <input
@@ -310,6 +332,8 @@ export function TodoSidebar({
             return (
               <div
                 key={todo.id}
+                ref={todo.objectId === focusObjectId ? focusedRow : undefined}
+                tabIndex={-1}
                 role='group'
                 aria-label={todo.summary}
                 draggable={draggable}
@@ -323,7 +347,7 @@ export function TodoSidebar({
                 }}
                 onDragEnd={() => setActiveDraggedTodo(null)}
                 className={
-                  'group rounded-xl bg-white border border-slate-200 p-2.5 shadow-sm hover:border-slate-300 transition-colors' +
+                  'group rounded-xl bg-white border border-slate-200 p-2.5 shadow-sm hover:border-slate-300 focus:ring-2 focus:ring-brand-600 transition-colors' +
                   (draggable ? ' cursor-grab active:cursor-grabbing' : '') +
                   (isPending ? ' opacity-70' : '')
                 }

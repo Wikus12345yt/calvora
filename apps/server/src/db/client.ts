@@ -38,6 +38,10 @@ export function createDatabase(dbPath: string): DatabaseHandle {
   if (dbPath !== ':memory:') {
     sqlite.pragma('journal_mode = WAL');
   }
+  // SQLite's built-in lower() only handles ASCII. Keep literal searches Unicode-aware.
+  sqlite.function('calvora_fold', { deterministic: true }, (value: string | null) =>
+    value?.normalize('NFC').toLowerCase() ?? '',
+  );
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('busy_timeout = 5000');
 

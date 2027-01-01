@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to Calvora are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- **HTTP Digest authentication** in the CalDAV client (RFC 7616 / RFC 2617: `MD5`, `MD5-sess`, `SHA-256`, `SHA-256-sess`, `SHA-512-256`, `SHA-512-256-sess`, `qop=auth` and legacy fallback, automatic Basic-to-Digest negotiation on `401`, challenge caching, and `stale=true` nonce refresh). Baïkal now works out of the box with its default Digest setting.
+- **Instant search (`GET /api/search` & `SearchModal`)** across cached event titles, descriptions and locations, plus task titles and descriptions. Includes Unicode normalization and case-insensitive matching, `/` and `Ctrl+K` / `Cmd+K` shortcuts, keyboard navigation, jumping to out-of-range event dates, and focusing completed tasks on mobile.
+- **Background auto-sync (`useAutoSync`)** running incremental CalDAV sync every 2 minutes, when returning to a hidden tab, or when reconnecting online, with a shared 30-second cooldown, overlap protection, and quiet refreshes.
+- **Connection rate limiting & session cleanup:** Per-peer rate limiting on `POST /api/auth/connect` (`429 Too Many Requests` + `Retry-After`) and automatic deletion of expired sessions on startup, login, expired lookup, and hourly background sweep.
+- **Baïkal Digest CI fixture** (`docker-compose.baikal.yml`, `docker/baikal/seed.php`, and live Baïkal Digest integration test in GitHub Actions).
+- Open-source community files: `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`, and `.github/dependabot.yml`.
+
+### Fixed
+- Background refreshes no longer clear unsaved event fields or silently move a draft to a different calendar when permissions change.
+- A new session no longer reopens the previous session's editor or search after sign-out or session expiry.
+- An open search now refreshes after sync and keeps the selected result when another match disappears.
+- Concurrent incremental refreshes of the same account share one sync. Restarting during a sync no longer leaves the account stuck in `syncing`; the last successful timestamp and sync tokens are retained.
+
+## [0.1.0] - 2026-12-30
+
+### Added
+- Initial public self-hosted release of Calvora.
+- Hono REST API, Drizzle SQLite cache with WAL mode, AES-256-GCM encrypted CalDAV credentials, and `HttpOnly` cookie sessions.
+- Lossless iCalendar (`ical.js`) read/write preserving unknown properties, `VALARM`, `ATTENDEE`, `VTIMEZONE`, and `RECURRENCE-ID` exceptions.
+- Incremental CalDAV sync (`sync-token`, `getctag`, `getetag`) with `If-Match` / `If-None-Match` ETag conflict detection and resolution UI.
+- React + Vite + Tailwind + TanStack Query frontend with Week, Day, and Month views, `VTODO` sidebar, drag-and-drop event move/resize, task time-blocking, responsive drawers, light/dark themes, and keyboard shortcuts.
+- Single-container multi-arch (`linux/amd64`, `linux/arm64`) production Docker image published to GHCR.

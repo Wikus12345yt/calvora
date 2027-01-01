@@ -1,0 +1,18 @@
+# Optional, ephemeral Digest fixture. Combine with docker-compose.dev.yml for integration tests.
+services:
+  baikal:
+    image: ckulka/baikal@sha256:1a901125d121a3e414cda87c617bd322c57ae86b9d2aedbff7b3a7ac84bb23aa # 0.10.1 nginx
+    entrypoint: ["sh", "-ec", "php /seed.php && exec /docker-entrypoint.sh nginx -g 'daemon off;'"]
+    volumes:
+      - ./docker/baikal/seed.php:/seed.php:ro
+    tmpfs:
+      - /var/www/baikal/Specific
+      - /var/www/baikal/config
+    healthcheck:
+      test: ["CMD-SHELL", "curl --digest -u testuser:testpass -fsS -X PROPFIND -H 'Depth: 0' http://127.0.0.1/dav.php/ -o /dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 15
+  server:
+    environment:
+      BAIKAL_TEST_URL: http://baikal/dav.php/

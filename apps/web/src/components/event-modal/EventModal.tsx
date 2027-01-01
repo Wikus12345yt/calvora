@@ -85,12 +85,14 @@ export function EventModal({
   onDelete,
 }: EventModalProps) {
   const writableCalendars = calendars.filter((c) => c.supportsVevent && !c.readOnly);
+  const defaultCalendarId = writableCalendars[0]?.id;
   const existingCalendar = initialEvent
     ? calendars.find((c) => c.id === initialEvent.calendarId) ?? null
     : null;
-  const isReadOnly = mode === 'edit' && Boolean(existingCalendar?.readOnly);
+  const isReadOnly = mode === 'edit' && (!existingCalendar || existingCalendar.readOnly);
 
   const [calendarId, setCalendarId] = useState<string>('');
+  const unavailable = mode === 'create' && !writableCalendars.some((c) => c.id === calendarId);
   const [summary, setSummary] = useState('');
   const [isAllDay, setIsAllDay] = useState(false);
   const [startDateTime, setStartDateTime] = useState('');
@@ -135,8 +137,7 @@ export function EventModal({
       return;
     }
 
-    const defaultCalId = writableCalendars[0]?.id ?? calendars[0]?.id ?? '';
-    setCalendarId(defaultCalId);
+    setCalendarId('');
     setSummary(initialDraft?.summary ?? '');
     setDescription(initialDraft?.description ?? '');
     setLocation('');
@@ -156,7 +157,15 @@ export function EventModal({
       : utcMsToDateKey(endMs, timezone);
     setStartDate(startDk);
     setEndDate(endDk);
-  }, [isOpen, mode, initialEvent, initialDraft, timezone, calendars]);
+  }, [isOpen, mode, initialEvent, initialDraft, timezone]);
+
+  // Calendar metadata changes on every sync. Only initialize an empty selection;
+  // never clear a draft or silently move it if its calendar stops being writable.
+  useEffect(() => {
+    if (isOpen && mode === 'create' && !calendarId && defaultCalendarId) {
+      setCalendarId(defaultCalendarId);
+    }
+  }, [isOpen, mode, calendarId, defaultCalendarId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -178,8 +187,8 @@ export function EventModal({
       setValidationError('Event title is required.');
       return;
     }
-    if (!calendarId) {
-      setValidationError('Please select a calendar.');
+    if (!calendarId || unavailable || isReadOnly) {
+      setValidationError('Please select a writable calendar.');
       return;
     }
 
@@ -345,10 +354,12 @@ export function EventModal({
               </label>
               <select
                 disabled={mode === 'edit' || isReadOnly}
-                value={calendarId}
+                aria-label='Calendar'
+                value={unavailable ? '' : calendarId}
                 onChange={(e) => setCalendarId(e.target.value)}
                 className='w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white disabled:bg-slate-50 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
               >
+                {unavailable && <option value='' disabled>Select a writable calendar</option>}
                 {(mode === 'create' ? writableCalendars : calendars).map((cal) => (
                   <option key={cal.id} value={cal.id}>
                     {cal.displayName}

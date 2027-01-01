@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, lte } from 'drizzle-orm';
 import type {
   AccountDto,
   CalendarDto,
@@ -166,6 +166,7 @@ export async function connectAccount(
   const expiresAt = now + options.sessionTtlDays * 86_400_000;
   const sessionId = crypto.randomUUID();
 
+  purgeExpiredSessions(db);
   db.insert(sessions)
     .values({
       id: sessionId,
@@ -200,6 +201,10 @@ export interface AuthenticatedContext {
   account: AccountRow;
 }
 
+export function purgeExpiredSessions(db: Db, now = Date.now()): number {
+  return db.delete(sessions).where(lte(sessions.expiresAt, now)).run().changes;
+}
+
 export function authenticateSession(db: Db, rawToken: string): AuthenticatedContext | null {
   const tokenHash = hashSessionToken(rawToken);
   const now = Date.now();
@@ -207,10 +212,14 @@ export function authenticateSession(db: Db, rawToken: string): AuthenticatedCont
   const sessionRow = db
     .select()
     .from(sessions)
-    .where(and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, now)))
+    .where(eq(sessions.tokenHash, tokenHash))
     .get();
 
   if (!sessionRow) return null;
+  if (sessionRow.expiresAt <= now) {
+    db.delete(sessions).where(eq(sessions.id, sessionRow.id)).run();
+    return null;
+  }
 
   const accountRow = db
     .select()

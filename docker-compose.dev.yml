@@ -27,7 +27,6 @@ services:
       - "127.0.0.1:5173:5173"
     environment:
       PORT: "3001"
-      NODE_ENV: development
       APP_SECRET: "dev-only-secret-0123456789abcdef0123456789abcdef"
       DB_PATH: "/data/calvora.db"
       COOKIE_SECURE: "false"

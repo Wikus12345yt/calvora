@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createApp } from '../../app.js';
 import { createDatabase, type DatabaseHandle } from '../../db/client.js';
 import { accounts, calendarObjects } from '../../db/schema.js';
 import type { EnvConfig } from '../../config/env.js';
-import type { ICaldavClient } from '../sync.service.js';
+import { recoverInterruptedSyncs, syncAccount, type ICaldavClient } from '../sync.service.js';
 import { CaldavError, CaldavPreconditionError } from '../../caldav/errors.js';
 import type {
   CaldavDiscoveryResult,
@@ -255,6 +255,56 @@ const SAMPLE_EVENT_ICS = [
 ].join('\r\n');
 
 describe('CalDAV Sync Engine, ETag 412 Conflict Handling & REST API', () => {
+  it('only recovers interrupted syncs and retains the last success across a restart', async () => {
+    const mock = new InMemoryCaldavServer();
+    const { app, db } = setupTestApp(mock);
+    const { cookie, body } = await connectAndGetCookie(app);
+    const before = db.select().from(accounts).get()!;
+    expect(before.lastSyncStatus).toBe('ok');
+    expect(recoverInterruptedSyncs(db)).toBe(0);
+    db.update(accounts).set({ lastSyncStatus: 'syncing' }).where(eq(accounts.id, body.account.id)).run();
+    expect(recoverInterruptedSyncs(db)).toBe(1);
+    expect(recoverInterruptedSyncs(db)).toBe(0);
+    const session = await app.request('/api/auth/session', { headers: { Cookie: cookie } });
+    expect(await session.json()).toMatchObject({ account: {
+      lastSyncStatus: 'error', lastSyncAt: before.lastSyncAt, lastSyncError: expect.stringContaining('restart'),
+    } });
+    const retry = await app.request('/api/sync', { method: 'POST', headers: { Cookie: cookie } });
+    expect(retry.status).toBe(200);
+    expect(db.select().from(accounts).get()).toMatchObject({ lastSyncStatus: 'ok', lastSyncError: null });
+  });
+
+  it('shares simultaneous incremental refreshes of one account and releases the slot afterwards', async () => {
+    const mock = new InMemoryCaldavServer();
+    const { app, db } = setupTestApp(mock);
+    const { body } = await connectAndGetCookie(app);
+    const lists = vi.spyOn(mock, 'listCalendars');
+    const refresh = () => syncAccount(db, body.account.id, {
+      appSecret: TEST_ENV.APP_SECRET, clientFactory: () => mock, forceFull: false,
+    });
+    const [first, second] = await Promise.all([refresh(), refresh()]);
+    expect(lists).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+    await refresh();
+    expect(lists).toHaveBeenCalledTimes(2);
+  });
+
+  it('queues a distinct full sync after a failing refresh without sharing its error', async () => {
+    const mock = new InMemoryCaldavServer();
+    const { app, db } = setupTestApp(mock);
+    const { body } = await connectAndGetCookie(app);
+    const lists = vi.spyOn(mock, 'listCalendars').mockRejectedValueOnce(new Error('interrupted'));
+    const options = { appSecret: TEST_ENV.APP_SECRET, clientFactory: () => mock };
+    const first = syncAccount(db, body.account.id, options);
+    const second = syncAccount(db, body.account.id, { ...options, forceFull: true });
+    const started = lists.mock.calls.length;
+    await expect(first).rejects.toThrow('interrupted');
+    await expect(second).resolves.toMatchObject({ syncedCalendars: 1 });
+    expect(started).toBe(1);
+    expect(lists).toHaveBeenCalledTimes(2);
+    expect(db.select().from(accounts).get()?.lastSyncStatus).toBe('ok');
+  });
+
   it('connects with auto-discovery, encrypts credentials at rest, and runs incremental sync', async () => {
     const mock = new InMemoryCaldavServer();
     mock.seedObject('/testuser/work/seed-ev-1.ics', SAMPLE_EVENT_ICS, 'etag-seed-1');

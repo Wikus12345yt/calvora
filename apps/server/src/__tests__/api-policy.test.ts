@@ -26,6 +26,18 @@ function setup(allowedOrigins?: string) {
 }
 
 describe('HTTP API policy', () => {
+  it('uses the package version for both healthy and unavailable database responses', async () => {
+    const { app } = setup();
+    const { default: manifest } = await import('../../package.json');
+    const healthy = await app.request('/api/health');
+    expect(healthy.status).toBe(200);
+    expect(await healthy.json()).toStrictEqual({ ok: true, db: 'ok', version: manifest.version });
+    handles.pop()!.close();
+    const unavailable = await app.request('/api/health');
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toStrictEqual({ ok: false, db: 'error', version: manifest.version });
+  });
+
   it.each(['cross-site', 'same-site'])('rejects untrusted %s browser writes', async (site) => {
     const { app } = setup();
     const response = await app.request('/api/auth/logout', {

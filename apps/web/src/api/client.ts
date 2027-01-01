@@ -9,6 +9,7 @@ import type {
   DeleteTodoQuery,
   EventOccurrenceDto,
   ResolveConflictRequest,
+  SearchResponse,
   SessionInfoDto,
   SyncResultDto,
   TimeBlockTodoRequest,
@@ -105,8 +106,8 @@ export interface MutateEventPayload {
 }
 
 export const authApi = {
-  getSession(): Promise<AuthSessionPayload> {
-    return request<AuthSessionPayload>('/auth/session');
+  getSession(signal?: AbortSignal): Promise<AuthSessionPayload> {
+    return request<AuthSessionPayload>('/auth/session', { signal });
   },
   connect(payload: ConnectRequest): Promise<ConnectPayload> {
     return request<ConnectPayload>('/auth/connect', {
@@ -136,6 +137,10 @@ export const calendarsApi = {
     });
   },
 };
+
+export function searchCalendar(q: string, signal: AbortSignal): Promise<SearchResponse> {
+  return request<SearchResponse>(`/search?${new URLSearchParams({ q })}`, { signal });
+}
 
 export const syncApi = {
   trigger(payload: Partial<TriggerSyncRequest> = {}): Promise<SyncResultDto> {

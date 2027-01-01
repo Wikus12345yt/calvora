@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      COMPOSE_FILE: docker-compose.dev.yml
+      COMPOSE_FILE: docker-compose.dev.yml:docker-compose.baikal.yml
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -42,7 +42,7 @@ jobs:
           NODE
 
       # The dev stack installs the frozen lockfile and builds shared before starting API + Vite.
-      - name: Start disposable Radicale and Calvora
+      - name: Start disposable Radicale, Baïkal and Calvora
         run: docker compose up -d --wait --wait-timeout 360
 
       - name: Audit production dependencies
@@ -54,7 +54,7 @@ jobs:
       - name: Run unit tests
         run: docker compose exec -T server pnpm test
 
-      - name: Test CalDAV against Radicale
+      - name: Test CalDAV against Radicale (Basic) and Baïkal (Digest)
         run: docker compose exec -T server pnpm test:integration
 
       - name: Install Chromium

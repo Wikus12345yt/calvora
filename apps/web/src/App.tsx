@@ -5,11 +5,12 @@ import type {
   CreateTodoRequest,
   EventOccurrenceDto,
   RecurrenceEditScope,
+  SearchResult,
   UpdateEventRequest,
   UpdateTodoRequest,
 } from '@calvora/shared';
 import { AlertTriangle, Loader2, X } from 'lucide-react';
-import { ApiClientError } from './api/client';
+import { ApiClientError, type AuthSessionPayload } from './api/client';
 import {
   useCalendarsQuery,
   useConflictsQuery,
@@ -21,7 +22,6 @@ import {
   useLogoutMutation,
   useResolveConflictMutation,
   useSessionQuery,
-  useSyncMutation,
   useTimeBlockTodoMutation,
   useTodosQuery,
   useUpdateCalendarMutation,
@@ -37,7 +37,9 @@ import { EventModal, type EventModalDraft } from './components/event-modal/Event
 import { CalendarSidebar } from './components/layout/CalendarSidebar';
 import { SidePanel, useDockedPanels } from './components/layout/SidePanel';
 import { TopBar } from './components/layout/TopBar';
+import { SearchModal } from './components/search/SearchModal';
 import { TodoSidebar } from './components/todos/TodoSidebar';
+import { useAutoSync } from './hooks/useAutoSync';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import type { ComputedTimeRange, DraggedTodoPayload } from './lib/dnd';
 import {
@@ -99,37 +101,49 @@ function computeDefaultSlot(dateKey: string, timezone: string, durationMinutes =
 export function App() {
   const sessionQuery = useSessionQuery();
   const sessionData = sessionQuery.data;
-  const isAuthenticated = Boolean(sessionData);
 
-  const timezone = sessionData?.session.userTimezone || detectBrowserTimezone();
-  const [view, setView] = useState<CalendarView>('week');
-  const [viewInitialized, setViewInitialized] = useState(false);
+  if (sessionQuery.isLoading) {
+    return (
+      <div className='min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 gap-2 text-sm'>
+        <Loader2 className='w-5 h-5 animate-spin text-brand-600' />
+        Checking session...
+      </div>
+    );
+  }
+
+  if (!sessionData) {
+    return <ConnectScreen />;
+  }
+
+  // A new session must never inherit editors, selections or notices from a previous one.
+  return <CalendarWorkspace key={sessionData.session.id} sessionData={sessionData} />;
+}
+
+function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload }) {
+  const timezone = sessionData.session.userTimezone || detectBrowserTimezone();
+  const [view, setView] = useState<CalendarView>(sessionData.session.defaultView);
   const [anchorDateKey, setAnchorDateKey] = useState(() => getTodayDateKey(timezone));
   const docked = useDockedPanels();
   const [showTasks, setShowTasks] = useState(true);
   const [drawer, setDrawer] = useState<'calendars' | 'tasks' | null>(null);
   const todoPanelOpen = docked ? showTasks : drawer === 'tasks';
-  useEffect(() => setDrawer(null), [docked, isAuthenticated]);
+  useEffect(() => setDrawer(null), [docked]);
 
   const [modalState, setModalState] = useState<EventModalState>({ open: false });
   const [modalError, setModalError] = useState<string | null>(null);
   const [conflictsOpen, setConflictsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTarget, setSearchTarget] = useState<SearchResult | null>(null);
+  const clearSearchTarget = useCallback(() => setSearchTarget(null), []);
   useEffect(() => {
-    if (conflictsOpen) setDrawer(null);
+    if (conflictsOpen) {
+      setDrawer(null);
+      setSearchOpen(false);
+    }
   }, [conflictsOpen]);
   const [resolvingObjectId, setResolvingObjectId] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
-
-  useEffect(() => {
-    if (sessionData && !viewInitialized) {
-      setView(sessionData.session.defaultView);
-      setAnchorDateKey(getTodayDateKey(sessionData.session.userTimezone));
-      setViewInitialized(true);
-    } else if (!sessionData && viewInitialized) {
-      setViewInitialized(false);
-    }
-  }, [sessionData, viewInitialized]);
 
   const todayDateKey = getTodayDateKey(timezone);
   const viewRange = useMemo(
@@ -137,7 +151,7 @@ export function App() {
     [view, anchorDateKey, timezone],
   );
 
-  const calendarsQuery = useCalendarsQuery(isAuthenticated);
+  const calendarsQuery = useCalendarsQuery();
   const calendars = calendarsQuery.data?.calendars ?? [];
 
   const calendarsById = useMemo(
@@ -155,10 +169,9 @@ export function App() {
     viewRange.endIso,
     timezone,
     visibleEventCalendarIds,
-    isAuthenticated,
   );
-  const todosQuery = useTodosQuery(isAuthenticated);
-  const conflictsQuery = useConflictsQuery(isAuthenticated);
+  const todosQuery = useTodosQuery();
+  const conflictsQuery = useConflictsQuery();
 
   const logoutMutation = useLogoutMutation();
   const updatePrefsMutation = useUpdatePreferencesMutation();
@@ -171,7 +184,6 @@ export function App() {
   const deleteTodoMutation = useDeleteTodoMutation();
   const timeBlockMutation = useTimeBlockTodoMutation();
   const resolveConflictMutation = useResolveConflictMutation();
-  const syncMutation = useSyncMutation();
 
   const occurrences = eventsQuery.data?.occurrences ?? [];
   const todos = todosQuery.data?.todos ?? [];
@@ -180,6 +192,7 @@ export function App() {
   const showNotice = useCallback((kind: 'info' | 'error', message: string) => {
     setNotice({ kind, message });
   }, []);
+  const { handleSync, isSyncing } = useAutoSync(sessionData.session.id, showNotice);
 
   useEffect(() => {
     if (!notice) return;
@@ -248,34 +261,35 @@ export function App() {
     setModalState({ open: true, mode: 'edit', event: occ });
   }, []);
 
+  const handleSearchResult = (result: SearchResult) => {
+    setSearchOpen(false);
+    if (result.componentType === 'VTODO') {
+      if (docked) setShowTasks(true);
+      else setDrawer('tasks');
+      setSearchTarget(result);
+      return;
+    }
+    if (result.atUtcMs === null) return;
+    setAnchorDateKey(getTodayDateKey(result.isAllDay ? 'UTC' : timezone, result.atUtcMs));
+    setSearchTarget(result);
+  };
+
+  // Wait for the selected date's query: the previous range can still be visible as placeholder data.
+  useEffect(() => {
+    if (searchTarget?.componentType !== 'VEVENT' || eventsQuery.isFetching || eventsQuery.isPlaceholderData) return;
+    const event = eventsQuery.data?.occurrences.find(occ =>
+      occ.objectId === searchTarget.objectId && occ.startUtcMs === searchTarget.atUtcMs);
+    if (event) handleSelectEvent(event);
+    else showNotice('info', 'This occurrence is no longer available on the selected date.');
+    setSearchTarget(null);
+  }, [searchTarget, eventsQuery.data, eventsQuery.isFetching, eventsQuery.isPlaceholderData, handleSelectEvent, showNotice]);
+
   const handleCreateAtSlot = useCallback(
     (startIso: string, endIso: string, isAllDay: boolean) => {
       openNewEventModal({ startIso, endIso, isAllDay });
     },
     [openNewEventModal],
   );
-
-  const handleSync = useCallback(() => {
-    syncMutation.mutate(
-      { forceFull: false },
-      {
-        onSuccess: (res) => {
-          if (res.conflictsCount > 0) {
-            showNotice(
-              'error',
-              `Sync finished with ${res.conflictsCount} conflict(s). Click Conflicts to resolve.`,
-            );
-          } else {
-            showNotice(
-              'info',
-              `Synced ${res.syncedCalendars} calendar(s) (${res.updatedObjects} updated).`,
-            );
-          }
-        },
-        onError: (err) => showNotice('error', `Sync failed: ${formatError(err)}`),
-      },
-    );
-  }, [syncMutation, showNotice]);
 
   const handleCreateEvent = useCallback(
     (input: CreateEventRequest) => {
@@ -493,26 +507,14 @@ export function App() {
   );
 
   useKeyboardShortcuts({
-    enabled: isAuthenticated && !modalState.open && !conflictsOpen && !drawer,
+    enabled: !modalState.open && !conflictsOpen && !drawer && !searchOpen,
+    onSearch: () => setSearchOpen(true),
     onNewEvent: () => openNewEventModal(),
     onToday: () => handleNavigate('today'),
     onSwitchView: handleChangeView,
     onPrevious: () => handleNavigate('prev'),
     onNext: () => handleNavigate('next'),
   });
-
-  if (sessionQuery.isLoading) {
-    return (
-      <div className='min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 gap-2 text-sm'>
-        <Loader2 className='w-5 h-5 animate-spin text-brand-600' />
-        Checking session...
-      </div>
-    );
-  }
-
-  if (!sessionData) {
-    return <ConnectScreen />;
-  }
 
   return (
     <div className='h-dvh flex flex-col overflow-hidden bg-slate-50'>
@@ -521,12 +523,13 @@ export function App() {
         view={view}
         anchorDateKey={anchorDateKey}
         timezone={timezone}
-        isSyncing={syncMutation.isPending || sessionData.account.lastSyncStatus === 'syncing'}
+        isSyncing={isSyncing || sessionData.account.lastSyncStatus === 'syncing'}
         conflictsCount={conflicts.length}
         todoPanelOpen={todoPanelOpen}
         onNavigate={handleNavigate}
         onChangeView={handleChangeView}
         onChangeTimezone={handleChangeTimezone}
+        onSearch={() => setSearchOpen(true)}
         onSync={handleSync}
         onNewEvent={() => openNewEventModal()}
         onOpenConflicts={() => {
@@ -616,6 +619,8 @@ export function App() {
 
         <SidePanel title='Tasks' docked={docked} open={todoPanelOpen} onClose={() => setDrawer(null)}>
           <TodoSidebar
+            focusObjectId={searchTarget?.componentType === 'VTODO' ? searchTarget.objectId : null}
+            onFocusHandled={clearSearchTarget}
             hasTimeGrid={docked && view !== 'month'}
             todos={todos}
             calendars={calendars}
@@ -632,6 +637,11 @@ export function App() {
           />
         </SidePanel>
       </div>
+
+      {searchOpen && (
+        <SearchModal sessionId={sessionData.session.id} timezone={timezone}
+          onClose={() => setSearchOpen(false)} onSelect={handleSearchResult} />
+      )}
 
       <EventModal
         isOpen={modalState.open}

@@ -1,6 +1,6 @@
 import type { AccountDto, CalendarView } from '@calvora/shared';
 import {
-  AlertTriangle, ChevronLeft, ChevronRight, LogOut, PanelLeft, PanelRight, Plus, RefreshCw,
+  AlertTriangle, ChevronLeft, ChevronRight, LogOut, PanelLeft, PanelRight, Plus, RefreshCw, Search,
 } from 'lucide-react';
 import { formatHeaderRangeLabel, formatRelativeSyncTime, getTimezoneOptions } from '../../lib/datetime';
 import { ThemeToggle } from './ThemeToggle';
@@ -16,6 +16,7 @@ interface TopBarProps {
   onNavigate: (direction: 'prev' | 'next' | 'today') => void;
   onChangeView: (view: CalendarView) => void;
   onChangeTimezone: (tz: string) => void;
+  onSearch: () => void;
   onSync: () => void;
   onNewEvent: () => void;
   onOpenConflicts: () => void;
@@ -34,7 +35,7 @@ const iconButton = 'inline-flex h-9 w-9 shrink-0 items-center justify-center rou
 
 export function TopBar({
   account, view, anchorDateKey, timezone, isSyncing, conflictsCount, todoPanelOpen,
-  onNavigate, onChangeView, onChangeTimezone, onSync, onNewEvent, onOpenConflicts,
+  onNavigate, onChangeView, onChangeTimezone, onSearch, onSync, onNewEvent, onOpenConflicts,
   onOpenCalendars, onToggleTodoPanel, onLogout,
 }: TopBarProps) {
   const rangeLabel = formatHeaderRangeLabel(view, anchorDateKey, timezone);
@@ -47,7 +48,7 @@ export function TopBar({
         <button type='button' aria-label='Open calendars' onClick={onOpenCalendars} className={iconButton + ' xl:hidden'}>
           <PanelLeft className='h-[18px] w-[18px]' />
         </button>
-        <img src='/assets/calvora.svg' alt='Calvora' width='32' height='32' className='h-7 w-7 sm:h-8 sm:w-8' />
+        <img src='/assets/calvora.svg' alt='Calvora' width='32' height='32' className='hidden min-[360px]:block h-7 w-7 sm:h-8 sm:w-8' />
         <span aria-hidden='true' className='hidden min-[420px]:inline text-lg font-semibold tracking-tight text-slate-900'>Calvora</span>
       </div>
 
@@ -59,6 +60,10 @@ export function TopBar({
             <span className='absolute -right-0.5 -top-1 rounded-full bg-amber-100 text-[10px] font-semibold px-1'>{conflictsCount}</span>
           </button>
         )}
+        <button type='button' aria-label='Search events and tasks' title='Search (/ or Ctrl/⌘ K)'
+          aria-haspopup='dialog' aria-keyshortcuts='/ Control+k Meta+k' onClick={onSearch} className={iconButton}>
+          <Search className='h-[18px] w-[18px]' />
+        </button>
         <button type='button' aria-label='Sync calendars' onClick={onSync} disabled={isSyncing}
           title={`Sync with CalDAV server (${syncLabel})`}
           className='inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 sm:px-2'>

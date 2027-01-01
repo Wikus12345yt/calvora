@@ -300,7 +300,50 @@ async function syncSingleCalendar(
   return { updated, deleted: toDeleteIds.length };
 }
 
-export async function syncAccount(
+// Run once before accepting requests. No sync from the previous process can
+// still finish, but its last successful timestamp and sync tokens remain valid.
+export function recoverInterruptedSyncs(db: Db): number {
+  return db.update(accounts)
+    .set({
+      lastSyncStatus: 'error',
+      lastSyncError: 'Sync was interrupted by a server restart. Please retry.',
+      updatedAt: Date.now(),
+    })
+    .where(eq(accounts.lastSyncStatus, 'syncing'))
+    .run().changes;
+}
+
+// Each SQLite connection belongs to one server process. A refresh from a second
+// tab must not race the first one when advancing the account's sync tokens.
+interface PendingSync {
+  shareable: boolean;
+  result: Promise<SyncResultDto>;
+}
+const queues = new WeakMap<Db, Map<string, PendingSync>>();
+
+export function syncAccount(
+  db: Db,
+  accountId: string,
+  options: SyncAccountOptions,
+): Promise<SyncResultDto> {
+  const queue = queues.get(db) ?? new Map<string, PendingSync>();
+  queues.set(db, queue);
+  const previous = queue.get(accountId);
+  // Logins carry a specific authenticated client. Never substitute another
+  // request's credentials or partial result for those or for a full refresh.
+  const shareable = !options.client && !options.calendarId && !options.forceFull;
+  if (shareable && previous?.shareable) return previous.result;
+
+  const run = () => runAccountSync(db, accountId, options);
+  const work = previous ? previous.result.then(run, run) : run();
+  const result = work.finally(() => {
+    if (queue.get(accountId)?.result === result) queue.delete(accountId);
+  });
+  queue.set(accountId, { shareable, result });
+  return result;
+}
+
+async function runAccountSync(
   db: Db,
   accountId: string,
   options: SyncAccountOptions,

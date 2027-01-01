@@ -6,7 +6,13 @@ import {
   CaldavPreconditionError,
   CaldavSyncTokenExpiredError,
 } from './errors.js';
+import {
+  buildDigestAuthorization,
+  parseDigestChallenge,
+  type DigestChallenge,
+} from './digest.js';
 import { parseDavUrl } from './url.js';
+import { version } from '../version.js';
 import type {
   CaldavCredentials,
   CaldavDiscoveryResult,
@@ -48,7 +54,9 @@ export function quoteEtag(etag: string): string {
 }
 
 export class CaldavClient {
-  private readonly authHeader: string;
+  private readonly basicAuthHeader: string;
+  private digestChallenge: DigestChallenge | null = null;
+  private digestNc = 0;
   private readonly baseUrl: URL;
   private readonly fetchImpl: FetchLike;
   private readonly timeoutMs: number;
@@ -63,9 +71,27 @@ export class CaldavClient {
     const token = Buffer.from(`${credentials.username}:${credentials.password}`, 'utf8').toString(
       'base64',
     );
-    this.authHeader = `Basic ${token}`;
+    this.basicAuthHeader = `Basic ${token}`;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 20_000;
+  }
+
+  private getAuthorizationHeader(method: string, url: URL): { header: string; isDigest: boolean } {
+    if (this.digestChallenge) {
+      this.digestNc += 1;
+      return {
+        header: buildDigestAuthorization({
+          username: this.credentials.username,
+          password: this.credentials.password,
+          method,
+          uri: `${url.pathname}${url.search}`,
+          challenge: this.digestChallenge,
+          nc: this.digestNc,
+        }),
+        isDigest: true,
+      };
+    }
+    return { header: this.basicAuthHeader, isDigest: false };
   }
 
   private resolveResource(href: string, base = this.baseUrl): URL {
@@ -95,33 +121,54 @@ export class CaldavClient {
   ): Promise<Response> {
     let url = this.resolveResource(hrefOrUrl);
     const signal = AbortSignal.timeout(this.timeoutMs);
-    const init: RequestInit = {
-      method,
-      headers: {
-        Authorization: this.authHeader,
-        'User-Agent': 'Calvora/0.1 (CalDAV)',
-        ...options.headers,
-      },
-      body: options.body,
-      signal,
-      redirect: 'manual',
-    };
 
     try {
       // A redirect must never forward credentials or calendar data to another origin.
-      for (let redirects = 0; ; redirects++) {
-        const response = await this.fetchImpl(url.href, init);
+      let redirects = 0;
+      let digestRetries = 0;
+      for (;;) {
+        const auth = this.getAuthorizationHeader(method, url);
+        const response = await this.fetchImpl(url.href, {
+          method,
+          headers: {
+            Authorization: auth.header,
+            'User-Agent': `Calvora/${version} (CalDAV)`,
+            ...options.headers,
+          },
+          body: options.body,
+          signal,
+          redirect: 'manual',
+        });
         if ([301, 302, 303, 307, 308].includes(response.status)) {
           const location = response.headers.get('location');
           await response.body?.cancel();
           if (!location || redirects >= 5 || (response.status === 303 && method !== 'GET')) {
             throw new CaldavError('Invalid or excessive CalDAV redirects');
           }
+          redirects += 1;
           url = this.resolveResource(location, url);
           continue;
         }
-        if ((response.status === 401 || response.status === 403) &&
-            !options.allowStatuses?.includes(response.status)) {
+        if (response.status === 401 && !options.allowStatuses?.includes(401)) {
+          const wwwAuth = response.headers.get('www-authenticate');
+          const challenge = parseDigestChallenge(wwwAuth);
+          const canRetryDigest =
+            challenge !== null &&
+            digestRetries === 0 &&
+            (!auth.isDigest ||
+              challenge.stale ||
+              challenge.nonce !== this.digestChallenge?.nonce);
+          if (canRetryDigest) {
+            await response.body?.cancel();
+            this.digestChallenge = challenge;
+            this.digestNc = 0;
+            digestRetries += 1;
+            continue;
+          }
+          await response.body?.cancel();
+          throw new CaldavAuthError();
+        }
+        if (response.status === 403 && !options.allowStatuses?.includes(403)) {
           await response.body?.cancel();
           throw new CaldavAuthError();
         }

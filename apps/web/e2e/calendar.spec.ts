@@ -74,6 +74,124 @@ test('creates, reloads, edits and deletes an event and manages a task', async ({
   await expect(page.getByLabel('Username')).toBeVisible();
 });
 
+test('keeps unsaved event fields when background sync refreshes the calendars', async ({ page }) => {
+  await page.clock.install();
+  await login(page);
+  await page.keyboard.press('n');
+  const dialog = page.getByRole('dialog');
+  const title = dialog.getByPlaceholder('Add title');
+  await title.fill('Still editing');
+  const sync = page.waitForResponse(r => r.url().endsWith('/api/sync') && r.request().method() === 'POST');
+  const calendars = page.waitForResponse(r => r.url().endsWith('/api/calendars') && r.request().method() === 'GET');
+  await page.clock.fastForward(121_000);
+  expect((await sync).status()).toBe(200);
+  expect((await calendars).status()).toBe(200);
+  // Wait for React to consume the updated calendar metadata before checking the form.
+  await expect(page.getByRole('button', { name: 'Sync calendars' })).toBeEnabled();
+  await expect(title).toHaveValue('Still editing');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.request.post('/api/auth/logout');
+});
+
+test('does not reopen the previous session’s editor after a background sign-out', async ({ page }) => {
+  await page.clock.install();
+  await login(page);
+  await page.keyboard.press('n');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByPlaceholder('Add title').fill('Private draft');
+  // Signing out in another tab invalidates the shared cookie without notifying this page.
+  expect((await page.request.post('/api/auth/logout')).status()).toBe(204);
+  await page.clock.fastForward(121_000);
+  await expect(page.getByLabel('Username')).toBeVisible();
+  // Reconnect without reloading: a page reload would mask any stale component state.
+  await page.getByLabel('Username').fill('testuser');
+  await page.getByLabel('Password').fill('testpass');
+  await page.getByRole('button', { name: 'Connect CalDAV Account' }).click();
+  await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.request.post('/api/auth/logout');
+});
+
+test('search opens an event outside the current week and focuses a completed task on mobile', async ({ page }) => {
+  await page.clock.install();
+  const term = `Łódź ${crypto.randomUUID().slice(0, 8)}`;
+  const task = `Pack for ${term}`;
+  const connected = page.waitForResponse(r => r.url().endsWith('/api/auth/connect'));
+  await login(page);
+  const { calendars } = await (await connected).json() as {
+    calendars: Array<{ id: string; displayName: string }>;
+  };
+  const calendarId = calendars.find(c => c.displayName === 'Calvora Dev')!.id;
+  const start = Date.now() + 90 * 86_400_000;
+  const created = await page.request.post('/api/events', { data: {
+    calendarId, summary: term, timezone: 'Europe/Warsaw',
+    start: new Date(start).toISOString(), end: new Date(start + 3_600_000).toISOString(),
+  } });
+  expect(created.status()).toBe(201);
+  const { event } = await created.json();
+  const removeEvent = () => page.request.delete(`/api/events/${encodeURIComponent(event.uid)}`, {
+    params: { calendarId, etag: event.etag },
+  });
+  let eventRemoved = false;
+  try {
+    const addTask = page.getByPlaceholder('Add a task...');
+    await addTask.press('/');
+    await expect(addTask).toHaveValue('/');
+    await addTask.fill(task);
+    await write(page, 'POST', 'todos', () => page.getByRole('button', { name: 'Add task' }).click());
+    const row = page.getByRole('group', { name: task });
+    await write(page, 'PATCH', 'todos/', () => row.getByLabel('Mark task complete').click());
+    await expect(row).toBeHidden();
+    await expect(page.getByRole('main').getByText(term, { exact: true })).toHaveCount(0);
+
+    const button = page.getByRole('button', { name: 'Search events and tasks' });
+    const search = page.getByRole('dialog', { name: 'Search events and tasks' });
+    const input = search.getByRole('combobox', { name: 'Search events and tasks' });
+    await button.focus();
+    await page.keyboard.press('Control+k');
+    await expect(input).toBeFocused();
+    await input.fill('Ł');
+    await expect(search.getByRole('status')).toContainText('at least two');
+    await input.press('Escape');
+    await expect(search).toBeHidden();
+    await page.keyboard.press('/');
+    await input.fill(term.toUpperCase());
+    await expect(search.getByRole('option')).toHaveCount(2);
+    const selected = search.getByRole('option', { selected: true });
+    await expect(selected).toContainText('Event');
+    await input.press('ArrowDown');
+    await expect(selected).toContainText(task);
+    await input.press('ArrowUp');
+    await input.press('Enter');
+    const editor = page.getByRole('dialog');
+    await expect(editor.getByPlaceholder('Add title')).toHaveValue(term);
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await button.click();
+    await input.fill(term);
+    await expect(search.getByRole('option')).toHaveCount(2);
+    await input.press('ArrowDown');
+    await expect(selected).toContainText(task);
+
+    // A write outside the UI should update an open search on the next sync.
+    const removed = await removeEvent();
+    expect(removed.status()).toBe(200);
+    eventRemoved = true;
+    await page.clock.fastForward(121_000);
+    await expect(search.getByRole('option')).toHaveCount(1);
+    await expect(selected).toContainText(task);
+    await search.getByRole('option', { name: task }).click();
+    await expect(page.getByRole('dialog', { name: 'Tasks' })).toBeVisible();
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport();
+    await write(page, 'DELETE', 'todos/', () => row.getByLabel('Delete task').click());
+  } finally {
+    if (!eventRemoved) expect((await removeEvent()).status()).toBe(200);
+    await page.request.post('/api/auth/logout');
+  }
+});
+
 test('schedules a task, cancels a drag, moves across days and resizes the saved event', async ({ page }) => {
   const task = `Focus ${crypto.randomUUID().slice(0, 8)}`;
   await login(page);

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { createConnectLimit } from '../middleware/connect-limit.js';
 import { getCookie } from 'hono/cookie';
 import { ConnectRequestSchema, UpdatePreferencesRequestSchema } from '@calvora/shared';
 import {
@@ -21,7 +22,7 @@ export function createAuthRoutes(deps: AppDeps): Hono<AppBindings> {
   const app = new Hono<AppBindings>();
   const requireSession = createSessionMiddleware(deps.db);
 
-  app.post('/connect', async (c) => {
+  app.post('/connect', createConnectLimit(), async (c) => {
     const body = await c.req.json();
     const input = ConnectRequestSchema.parse(body);
 

@@ -1,4 +1,4 @@
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { mutationOptions, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CalendarDto,
   ConnectRequest,
@@ -36,21 +36,33 @@ export const queryKeys = {
     ['events', { start, end, tz, calendarIdsKey }] as const,
   todosAll: ['todos'] as const,
   todos: (status: 'open' | 'completed' | 'all') => ['todos', { status }] as const,
+  searchAll: ['search'] as const,
+  search: (sessionId: string) => ['search', sessionId] as const,
   conflicts: ['conflicts'] as const,
 };
 
+function clearWorkspace(qc: QueryClient) {
+  for (const queryKey of [queryKeys.calendars, queryKeys.eventsAll, queryKeys.todosAll, queryKeys.conflicts, queryKeys.searchAll]) {
+    qc.removeQueries({ queryKey });
+  }
+}
+
 export function useSessionQuery() {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: queryKeys.session,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      let session: AuthSessionPayload | null;
       try {
-        return await authApi.getSession();
+        session = await authApi.getSession(signal);
       } catch (err) {
-        if (err instanceof ApiClientError && err.status === 401) {
-          return null;
-        }
-        throw err;
+        if (!(err instanceof ApiClientError && err.status === 401)) throw err;
+        session = null;
       }
+      // A cookie can expire or be replaced in another tab without an explicit logout here.
+      const previous = qc.getQueryData<AuthSessionPayload | null>(queryKeys.session);
+      if (!signal.aborted && previous && previous.session.id !== session?.session.id) clearWorkspace(qc);
+      return session;
     },
     retry: false,
     staleTime: 60_000,
@@ -61,17 +73,16 @@ export function useConnectMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (payload: ConnectRequest) => authApi.connect(payload),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      await qc.cancelQueries({ queryKey: queryKeys.session });
+      clearWorkspace(qc);
+      qc.setQueryData<{ calendars: CalendarDto[] }>(queryKeys.calendars, {
+        calendars: data.calendars,
+      });
       qc.setQueryData<AuthSessionPayload | null>(queryKeys.session, {
         session: data.session,
         account: data.account,
       });
-      qc.setQueryData<{ calendars: CalendarDto[] }>(queryKeys.calendars, {
-        calendars: data.calendars,
-      });
-      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
-      void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
-      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
     },
   });
 }
@@ -80,12 +91,10 @@ export function useLogoutMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => authApi.logout(),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await qc.cancelQueries({ queryKey: queryKeys.session });
+      clearWorkspace(qc);
       qc.setQueryData<AuthSessionPayload | null>(queryKeys.session, null);
-      qc.removeQueries({ queryKey: queryKeys.calendars });
-      qc.removeQueries({ queryKey: queryKeys.eventsAll });
-      qc.removeQueries({ queryKey: queryKeys.todosAll });
-      qc.removeQueries({ queryKey: queryKeys.conflicts });
     },
   });
 }
@@ -110,23 +119,25 @@ export function useUpdatePreferencesMutation() {
       return { prev };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.prev !== undefined) {
-        qc.setQueryData(queryKeys.session, ctx.prev);
+      const previous = ctx?.prev;
+      if (previous) {
+        qc.setQueryData<AuthSessionPayload | null>(queryKeys.session, (cur) =>
+          cur?.session.id === previous.session.id ? previous : cur,
+        );
       }
     },
     onSuccess: (data) => {
       qc.setQueryData<AuthSessionPayload | null>(queryKeys.session, (cur) =>
-        cur ? { ...cur, session: data.session } : cur,
+        cur?.session.id === data.session.id ? { ...cur, session: data.session } : cur,
       );
     },
   });
 }
 
-export function useCalendarsQuery(enabled: boolean) {
+export function useCalendarsQuery() {
   return useQuery({
     queryKey: queryKeys.calendars,
     queryFn: () => calendarsApi.list(),
-    enabled,
     staleTime: 30_000,
   });
 }
@@ -163,7 +174,6 @@ export function useEventsQuery(
   end: string,
   tz: string,
   calendarIds: string[],
-  enabled: boolean,
 ) {
   const calendarIdsKey = [...calendarIds].sort().join(',');
   return useQuery({
@@ -175,7 +185,7 @@ export function useEventsQuery(
         tz,
         calendarIds,
       }),
-    enabled: enabled && calendarIds.length > 0,
+    enabled: calendarIds.length > 0,
     placeholderData: (prev) => prev,
     staleTime: 15_000,
   });
@@ -351,11 +361,10 @@ export function useDeleteEventMutation() {
   });
 }
 
-export function useTodosQuery(enabled: boolean) {
+export function useTodosQuery() {
   return useQuery({
     queryKey: queryKeys.todos('all'),
     queryFn: () => todosApi.list('all'),
-    enabled,
     staleTime: 15_000,
   });
 }
@@ -513,11 +522,10 @@ export function useTimeBlockTodoMutation() {
   });
 }
 
-export function useConflictsQuery(enabled: boolean) {
+export function useConflictsQuery() {
   return useQuery({
     queryKey: queryKeys.conflicts,
     queryFn: () => conflictsApi.list(),
-    enabled,
     staleTime: 15_000,
   });
 }
@@ -535,16 +543,28 @@ export function useResolveConflictMutation() {
   });
 }
 
-export function useSyncMutation() {
-  const qc = useQueryClient();
-  return useMutation({
+export function syncMutationOptions(qc: QueryClient) {
+  const sessionId = () => qc.getQueryData<AuthSessionPayload | null>(queryKeys.session)?.session.id;
+  return mutationOptions({
     mutationFn: (payload: Partial<TriggerSyncRequest> = {}) => syncApi.trigger(payload),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.session });
-      void qc.invalidateQueries({ queryKey: queryKeys.calendars });
-      void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
-      void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
-      void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+    onMutate: sessionId,
+    onSuccess: (_result, _payload, startedBy) => {
+      if (!startedBy || startedBy !== sessionId()) return;
+
+      // Sync itself is still pending. If a write started mid-sync, mark data stale
+      // without replacing its optimistic values before settlement or the next sync.
+      const refetchType = qc.isMutating() > 1 ? 'none' : 'active';
+      for (const queryKey of [
+        queryKeys.session, queryKeys.calendars, queryKeys.eventsAll, queryKeys.todosAll, queryKeys.search(startedBy),
+      ]) {
+        void qc.invalidateQueries({ queryKey, refetchType });
+      }
+      // The response contains a total, not the IDs of newly conflicted objects.
+      return qc.invalidateQueries({ queryKey: queryKeys.conflicts });
     },
   });
+}
+
+export function useSyncMutation() {
+  return useMutation(syncMutationOptions(useQueryClient()));
 }
