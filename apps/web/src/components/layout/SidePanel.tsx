@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
 // Keep both rails docked only when the seven-day grid has room between them.
@@ -22,7 +22,8 @@ interface SidePanelProps {
 
 export function SidePanel({ title, docked, open, onClose, children }: SidePanelProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // The dialog must still be attached when close() restores focus to the opener.
+  useLayoutEffect(() => {
     const panel = dialog.current;
     if (!panel || !open || docked) return;
     panel.showModal();

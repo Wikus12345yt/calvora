@@ -3,6 +3,7 @@ import type {
   CalendarDto,
   ConflictDto,
   ConnectRequest,
+  CreateCalendarRequest,
   CreateEventRequest,
   CreateTodoRequest,
   DeleteEventRequest,
@@ -127,6 +128,9 @@ export const authApi = {
 };
 
 export const calendarsApi = {
+  create(payload: CreateCalendarRequest): Promise<{ calendar: CalendarDto }> {
+    return request('/calendars', { method: 'POST', body: JSON.stringify(payload) });
+  },
   list(): Promise<{ calendars: CalendarDto[] }> {
     return request<{ calendars: CalendarDto[] }>('/calendars');
   },

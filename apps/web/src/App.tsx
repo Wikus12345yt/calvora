@@ -35,6 +35,7 @@ import { TimeGridView } from './components/calendar/TimeGridView';
 import { ConflictModal } from './components/conflicts/ConflictModal';
 import { EventModal, type EventModalDraft } from './components/event-modal/EventModal';
 import { CalendarSidebar } from './components/layout/CalendarSidebar';
+import { CalendarNameDialog, type CalendarNameTarget } from './components/layout/CalendarNameDialog';
 import { SidePanel, useDockedPanels } from './components/layout/SidePanel';
 import { TopBar } from './components/layout/TopBar';
 import { SearchModal } from './components/search/SearchModal';
@@ -133,6 +134,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   const [modalError, setModalError] = useState<string | null>(null);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [calendarNameTarget, setCalendarNameTarget] = useState<CalendarNameTarget | null>(null);
   const [searchTarget, setSearchTarget] = useState<SearchResult | null>(null);
   const clearSearchTarget = useCallback(() => setSearchTarget(null), []);
   useEffect(() => {
@@ -507,7 +509,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   );
 
   useKeyboardShortcuts({
-    enabled: !modalState.open && !conflictsOpen && !drawer && !searchOpen,
+    enabled: !modalState.open && !conflictsOpen && !drawer && !searchOpen && !calendarNameTarget,
     onSearch: () => setSearchOpen(true),
     onNewEvent: () => openNewEventModal(),
     onToday: () => handleNavigate('today'),
@@ -571,6 +573,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         <SidePanel title='Calendars' docked={docked} open={docked || drawer === 'calendars'} onClose={() => setDrawer(null)}>
           <CalendarSidebar
             calendars={calendars}
+            onEditName={setCalendarNameTarget}
             anchorDateKey={anchorDateKey}
             todayDateKey={todayDateKey}
             onSelectDate={(dateKey) => {
@@ -637,6 +640,11 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           />
         </SidePanel>
       </div>
+
+      {calendarNameTarget && (
+        <CalendarNameDialog target={calendarNameTarget} calendars={calendars}
+          sessionId={sessionData.session.id} onClose={() => setCalendarNameTarget(null)} />
+      )}
 
       {searchOpen && (
         <SearchModal sessionId={sessionData.session.id} timezone={timezone}

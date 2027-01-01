@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createApp } from '../../app.js';
 import { createDatabase, type DatabaseHandle } from '../../db/client.js';
 import { accounts, calendarObjects } from '../../db/schema.js';
+import { createCalendar, listAccountCalendars, updateCalendarSettings } from '../calendar.service.js';
 import type { EnvConfig } from '../../config/env.js';
 import { recoverInterruptedSyncs, syncAccount, type ICaldavClient } from '../sync.service.js';
 import { CaldavError, CaldavPreconditionError } from '../../caldav/errors.js';
@@ -114,6 +115,21 @@ class InMemoryCaldavServer implements ICaldavClient {
     return this.calendars.map((c) => ({ ...c }));
   }
 
+  async createCalendar(href: string, displayName: string): Promise<void> {
+    if (this.calendars.some(c => c.href === href)) throw new CaldavError('Already exists', 412);
+    this.calendars.push({
+      href, displayName, description: null, color: '#3b82f6', timezone: 'UTC',
+      supportsVevent: true, supportsVtodo: true, readOnly: false, ctag: null, syncToken: null,
+    });
+  }
+
+  async renameCalendar(href: string, displayName: string): Promise<void> {
+    const calendar = this.calendars.find(c => c.href === href);
+    if (!calendar) throw new CaldavError('Missing calendar', 404);
+    if (calendar.readOnly) throw new CaldavError('No write access', 403);
+    calendar.displayName = displayName;
+  }
+
   async getCollectionSyncMeta(calendarHref: string) {
     const cal = this.calendars.find((c) => c.href === calendarHref);
     return {
@@ -216,13 +232,13 @@ function setupTestApp(mockServer: InMemoryCaldavServer) {
   return { app, db: handle.db };
 }
 
-async function connectAndGetCookie(app: ReturnType<typeof createApp>) {
+async function connectAndGetCookie(app: ReturnType<typeof createApp>, username = 'testuser') {
   const res = await app.request('/api/auth/connect', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       serverUrl: 'http://radicale.local:5232',
-      username: 'testuser',
+      username,
       password: 'testpassword',
       timezone: 'Europe/Warsaw',
     }),
@@ -255,6 +271,91 @@ const SAMPLE_EVENT_ICS = [
 ].join('\r\n');
 
 describe('CalDAV Sync Engine, ETag 412 Conflict Handling & REST API', () => {
+  it('rejects unauthenticated, malformed and cross-account calendar writes before contacting DAV', async () => {
+    const mock = new InMemoryCaldavServer();
+    const { app } = setupTestApp(mock);
+    const first = await connectAndGetCookie(app);
+    const other = await connectAndGetCookie(app, 'another-user');
+    const create = vi.spyOn(mock, 'createCalendar');
+    const rename = vi.spyOn(mock, 'renameCalendar');
+    const write = (cookie: string, body: object, id?: string) => app.request(`/api/calendars${id ? `/${id}` : ''}`, {
+      method: id ? 'PATCH' : 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const id = first.body.calendars[0]!.id;
+    for (const target of [undefined, id]) {
+      expect((await write('', { displayName: 'Private' }, target)).status).toBe(401);
+      for (const displayName of ['', '   ', null, 'x'.repeat(121), 'line\nbreak', 'a\u0000b', '\ud800']) {
+        expect((await write(first.cookie, { displayName }, target)).status).toBe(400);
+      }
+      for (const extra of [{ href: '/other/' }, { accountId: other.body.account.id }, { readOnly: false }]) {
+        expect((await write(first.cookie, { displayName: 'Work', ...extra }, target)).status).toBe(400);
+      }
+    }
+    expect((await write(other.cookie, { displayName: 'Private' }, id)).status).toBe(404);
+    expect((await write(other.cookie, { visible: false }, id)).status).toBe(404);
+    expect(create).not.toHaveBeenCalled();
+    expect(rename).not.toHaveBeenCalled();
+  });
+
+  it('allows local preferences on read-only calendars without sending DAV writes', async () => {
+    const mock = new InMemoryCaldavServer();
+    mock.calendars[0]!.readOnly = true;
+    const { app } = setupTestApp(mock);
+    const { cookie, body } = await connectAndGetCookie(app);
+    const rename = vi.spyOn(mock, 'renameCalendar');
+    const patch = (data: object) => app.request(`/api/calendars/${body.calendars[0]!.id}`, {
+      method: 'PATCH', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    });
+    expect((await patch({ displayName: 'Not allowed' })).status).toBe(403);
+    const result = await patch({ visible: false, color: '#10b981' });
+    expect(await result.json()).toMatchObject({ calendar: { displayName: 'Work', visible: false, color: '#10b981' } });
+    expect(rename).not.toHaveBeenCalled();
+  });
+
+  it('does not cache failed creates or commit partial settings after a remote refusal', async () => {
+    const mock = new InMemoryCaldavServer();
+    const { app, db } = setupTestApp(mock);
+    const { cookie, body } = await connectAndGetCookie(app);
+    const before = listAccountCalendars(db, body.account.id);
+    const headers = { cookie, 'Content-Type': 'application/json' };
+    vi.spyOn(mock, 'createCalendar').mockRejectedValueOnce(new CaldavError('Unavailable', 503));
+    expect((await app.request('/api/calendars', {
+      method: 'POST', headers, body: JSON.stringify({ displayName: 'New' }),
+    })).status).toBe(502);
+    mock.calendars[0]!.readOnly = true;
+    const refused = await app.request(`/api/calendars/${before[0]!.id}`, {
+      method: 'PATCH', headers, body: JSON.stringify({ displayName: 'Renamed', visible: false, color: '#ffffff' }),
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: { code: 'CALENDAR_WRITE_DENIED' } });
+    expect(listAccountCalendars(db, body.account.id)).toEqual(before);
+  });
+
+  it('serializes calendar writes between two distinct incremental discoveries', async () => {
+    const mock = new InMemoryCaldavServer();
+    const { app, db } = setupTestApp(mock);
+    const { body } = await connectAndGetCookie(app);
+    const account = db.select().from(accounts).get()!;
+    const options = { appSecret: TEST_ENV.APP_SECRET, clientFactory: () => mock };
+    const lists = vi.spyOn(mock, 'listCalendars');
+    const create = vi.spyOn(mock, 'createCalendar');
+    const rename = vi.spyOn(mock, 'renameCalendar');
+    const first = syncAccount(db, account.id, options);
+    const created = createCalendar(db, account, { displayName: 'New' }, options);
+    const renamed = updateCalendarSettings(db, account, body.calendars[0]!.id, { displayName: 'New name' }, options);
+    const second = syncAccount(db, account.id, options);
+    expect(create).not.toHaveBeenCalled();
+    expect(rename).not.toHaveBeenCalled();
+    const [before, added, changed, after] = await Promise.all([first, created, renamed, second]);
+    expect(before.syncedCalendars).toBe(1);
+    expect(after.syncedCalendars).toBe(2);
+    expect(lists).toHaveBeenCalledTimes(2);
+    expect(listAccountCalendars(db, account.id)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: added.id, displayName: 'New' }),
+      expect.objectContaining({ id: changed.id, displayName: 'New name' }),
+    ]));
+  });
+
   it('only recovers interrupted syncs and retains the last success across a restart', async () => {
     const mock = new InMemoryCaldavServer();
     const { app, db } = setupTestApp(mock);

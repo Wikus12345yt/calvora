@@ -1,6 +1,7 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 
-test.use({ baseURL: 'http://127.0.0.1:5173', timezoneId: 'Europe/Warsaw' });
+const browserOptions = { baseURL: 'http://127.0.0.1:5173', timezoneId: 'Europe/Warsaw' };
+test.use(browserOptions);
 
 async function connect(page: Page) {
   await page.goto('/');
@@ -74,23 +75,179 @@ test('creates, reloads, edits and deletes an event and manages a task', async ({
   await expect(page.getByLabel('Username')).toBeVisible();
 });
 
-test('keeps unsaved event fields when background sync refreshes the calendars', async ({ page }) => {
-  await page.clock.install();
-  await login(page);
-  await page.keyboard.press('n');
-  const dialog = page.getByRole('dialog');
-  const title = dialog.getByPlaceholder('Add title');
-  await title.fill('Still editing');
-  const sync = page.waitForResponse(r => r.url().endsWith('/api/sync') && r.request().method() === 'POST');
-  const calendars = page.waitForResponse(r => r.url().endsWith('/api/calendars') && r.request().method() === 'GET');
-  await page.clock.fastForward(121_000);
-  expect((await sync).status()).toBe(200);
-  expect((await calendars).status()).toBe(200);
-  // Wait for React to consume the updated calendar metadata before checking the form.
-  await expect(page.getByRole('button', { name: 'Sync calendars' })).toBeEnabled();
-  await expect(title).toHaveValue('Still editing');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await page.request.post('/api/auth/logout');
+test.describe('calendar editors', () => {
+  // Share one authenticated session, not a page or browser storage. These tests
+  // never change session preferences or sign out during another editor's test.
+  let session: BrowserContext;
+  test.beforeAll(async ({ browser }) => {
+    // A worker restarted for a phone-only test inherits the phone's context defaults.
+    // Bootstrap the shared login at a fixed desktop width; test pages keep their own viewport.
+    session = await browser.newContext({
+      ...browserOptions, viewport: { width: 1360, height: 850 }, isMobile: false, hasTouch: false,
+    });
+    const page = await session.newPage();
+    await login(page);
+    await page.close();
+  });
+  test.beforeEach(async ({ context }) => {
+    await context.addCookies(await session.cookies());
+  });
+  test.afterAll(async () => {
+    if (!session) return;
+    try {
+      await session.request.post('/api/auth/logout');
+    } finally {
+      await session.close();
+    }
+  });
+
+  async function refreshWhileEditing(page: Page) {
+    const sync = page.waitForResponse(r => r.url().endsWith('/api/sync') && r.request().method() === 'POST');
+    const calendars = page.waitForResponse(r => r.url().endsWith('/api/calendars') && r.request().method() === 'GET');
+    await page.clock.fastForward(121_000);
+    expect((await sync).status()).toBe(200);
+    expect((await calendars).status()).toBe(200);
+  }
+
+  test('keeps unsaved event fields when background sync refreshes the calendars', async ({ page }) => {
+    await page.clock.install();
+    await page.goto('/');
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+    await page.keyboard.press('n');
+    const dialog = page.getByRole('dialog');
+    const title = dialog.getByPlaceholder('Add title');
+    await title.fill('Still editing');
+    await refreshWhileEditing(page);
+    await expect(page.getByRole('button', { name: 'Sync calendars' })).toBeEnabled();
+    await expect(title).toHaveValue('Still editing');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  test('creates and renames a real calendar, preserving its draft across background sync', async ({ page }) => {
+    await page.clock.install();
+    await page.goto('/');
+    await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const original = `Łódź & <Work> ${suffix}`;
+    const renamed = `Zespół & Biuro ${suffix}`;
+    const before = await page.request.get('/api/calendars');
+    expect(before.status()).toBe(200);
+    const existing = (await before.json()).calendars as Array<{ href: string }>;
+    const add = page.getByRole('button', { name: 'New calendar', exact: true });
+    await add.click();
+    const createDialog = page.getByRole('dialog', { name: 'New calendar' });
+    const input = createDialog.getByRole('textbox', { name: 'Calendar name' });
+    const submit = createDialog.getByRole('button', { name: 'Create calendar' });
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAttribute('maxlength', '120');
+    await expect(submit).toBeDisabled();
+    await input.fill('   ');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(submit).toBeDisabled();
+    await input.press('Escape');
+    await expect(createDialog).toBeHidden();
+    await expect(add).toBeFocused();
+    await add.click();
+    await expect(input).toHaveValue('');
+    await input.fill(`  ${original}  `);
+    const response = page.waitForResponse(r => r.url().endsWith('/api/calendars') && r.request().method() === 'POST');
+    await input.press('Enter');
+    const created = await response;
+    expect(created.status()).toBe(201);
+    const { calendar } = await created.json() as { calendar: { id: string; href: string; displayName: string } };
+    expect(calendar.href).toMatch(/^\/testuser\/[0-9a-f-]{36}\/$/i);
+    expect(existing.some(item => item.href === calendar.href)).toBe(false);
+    try {
+      expect(calendar.displayName).toBe(original);
+      await expect(createDialog).toBeHidden();
+      await expect(page.getByLabel(`Toggle ${original}`)).toHaveAttribute('aria-pressed', 'true');
+      await page.reload();
+      await page.getByRole('button', { name: `Rename ${original}`, exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Rename calendar' });
+      const name = dialog.getByRole('textbox', { name: 'Calendar name' });
+      const save = dialog.getByRole('button', { name: 'Save name' });
+      await expect(name).toHaveValue(original);
+      await expect(save).toBeDisabled();
+      await name.fill(renamed);
+      await refreshWhileEditing(page);
+      await expect(name).toHaveValue(renamed);
+      await write(page, 'PATCH', `calendars/${calendar.id}`, () => save.click());
+      await expect(dialog).toBeHidden();
+      await expect(page.getByLabel(`Toggle ${renamed}`)).toBeVisible();
+      await page.reload();
+      await expect(page.getByLabel(`Toggle ${renamed}`)).toBeVisible();
+      await expect(page.getByLabel(`Toggle ${original}`)).toHaveCount(0);
+      await page.keyboard.press('n');
+      const event = page.getByRole('dialog', { name: 'Create event' });
+      await expect(event.getByRole('option', { name: renamed, exact: true })).toHaveAttribute('value', calendar.id);
+      await event.getByRole('button', { name: 'Cancel' }).click();
+    } finally {
+      // Remove only this test's newly generated UUID collection on disposable Radicale.
+      const removed = await page.request.delete(`http://radicale:5232${calendar.href}`, {
+        headers: { Authorization: `Basic ${btoa('testuser:testpass')}` }, maxRedirects: 0,
+      });
+      expect([200, 204]).toContain(removed.status());
+      const synced = await page.request.post('/api/sync', { data: { forceFull: true } });
+      expect(synced.status()).toBe(200);
+      const remaining = (await (await page.request.get('/api/calendars')).json()).calendars as Array<{ id: string }>;
+      expect(remaining.some(item => item.id === calendar.id)).toBe(false);
+    }
+  });
+
+  test.describe('phone drawer', () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 740 } });
+
+    test('retains a rejected rename, supports cancellation and hides read-only actions', async ({ page }) => {
+      let denied = 0;
+      await page.route('**/api/calendars/*', async route => {
+        if (route.request().method() !== 'PATCH') return route.continue();
+        denied++;
+        await route.fulfill({ status: 403, json: { error: {
+          code: 'CALENDAR_WRITE_DENIED', message: 'The CalDAV server denied this calendar change.',
+        } } });
+      });
+      await page.goto('/');
+      const open = page.getByRole('button', { name: 'Open calendars' });
+      await open.tap();
+      const drawer = page.getByRole('dialog', { name: 'Calendars', exact: true });
+      const rename = drawer.getByRole('button', { name: 'Rename Calvora Dev' });
+      await rename.tap();
+      const dialog = page.getByRole('dialog', { name: 'Rename calendar' });
+      const name = dialog.getByRole('textbox', { name: 'Calendar name' });
+      await name.fill('Mobile draft');
+      await dialog.getByRole('button', { name: 'Save name' }).tap();
+      await expect(dialog.getByRole('alert')).toContainText('denied');
+      await expect(name).toHaveValue('Mobile draft');
+      expect(denied).toBe(1);
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await dialog.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(dialog).toBeHidden();
+      await expect(drawer).toBeVisible();
+      await expect(rename).toBeVisible();
+      await expect(drawer.getByLabel('Toggle Mobile draft')).toHaveCount(0);
+      const addCalendar = drawer.getByRole('button', { name: 'New calendar' });
+      await addCalendar.focus();
+      await addCalendar.press('Enter');
+      await expect(page.getByRole('dialog', { name: 'New calendar' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(drawer).toBeVisible();
+      await expect(addCalendar).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(drawer).toBeHidden();
+
+      // Simulate a read-only discovery without changing the seeded DAV collection.
+      await page.route('**/api/calendars', async route => {
+        const response = await route.fetch();
+        const { calendars } = await response.json() as { calendars: Array<{ displayName: string }> };
+        await route.fulfill({ response, json: { calendars: calendars.map(cal => ({ ...cal, readOnly: true })) } });
+      });
+      await page.reload();
+      await open.tap();
+      await expect(drawer.getByLabel('Toggle Calvora Dev')).toBeVisible();
+      await expect(rename).toHaveCount(0);
+      await expect(drawer.getByTitle('Read-only calendar').first()).toBeVisible();
+    });
+  });
 });
 
 test('does not reopen the previous session’s editor after a background sign-out', async ({ page }) => {

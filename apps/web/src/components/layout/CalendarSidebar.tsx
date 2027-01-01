@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CalendarDto } from '@calvora/shared';
-import { Check, ChevronLeft, ChevronRight, Keyboard, Lock } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Keyboard, Lock, Pencil, Plus } from 'lucide-react';
+import type { CalendarNameTarget } from './CalendarNameDialog';
 import {
   addMonthsToDateKey,
   getMonthGridDateKeys,
@@ -14,6 +15,7 @@ interface CalendarSidebarProps {
   onSelectDate: (dateKey: string) => void;
   onToggleCalendar: (calendarId: string, visible: boolean) => void;
   onChangeColor: (calendarId: string, color: string) => void;
+  onEditName: (target: CalendarNameTarget) => void;
 }
 
 const COLOR_SWATCHES = [
@@ -51,6 +53,7 @@ export function CalendarSidebar({
   onSelectDate,
   onToggleCalendar,
   onChangeColor,
+  onEditName,
 }: CalendarSidebarProps) {
   const [miniMonthAnchor, setMiniMonthAnchor] = useState<string>(anchorDateKey);
   const [editingColorId, setEditingColorId] = useState<string | null>(null);
@@ -137,7 +140,14 @@ export function CalendarSidebar({
           <h3 className='text-[11px] font-semibold uppercase tracking-wider text-slate-500'>
             Calendars
           </h3>
-          <span className='text-[11px] text-slate-400'>{calendars.length}</span>
+          <div className='flex items-center gap-2'>
+            <span className='text-[11px] text-slate-500'>{calendars.length}</span>
+            <button type='button' aria-label='New calendar' title='New calendar' aria-haspopup='dialog'
+              onClick={() => { setEditingColorId(null); onEditName('new'); }}
+              className='rounded-lg p-2 text-brand-700 hover:bg-brand-50'>
+              <Plus aria-hidden='true' className='h-4 w-4' />
+            </button>
+          </div>
         </div>
 
         {calendars.length === 0 ? (
@@ -168,14 +178,21 @@ export function CalendarSidebar({
                       type='button'
                       onClick={() => onToggleCalendar(cal.id, !cal.visible)}
                       className='flex-1 text-left text-xs font-medium text-slate-700 truncate'
+                      title={cal.displayName}
                     >
                       {cal.displayName}
                     </button>
 
-                    {cal.readOnly && (
+                    {cal.readOnly ? (
                       <span title='Read-only calendar'>
-                        <Lock className='w-3 h-3 text-slate-400 shrink-0' />
+                        <Lock aria-label='Read-only calendar' className='w-3 h-3 text-slate-500 shrink-0' />
                       </span>
+                    ) : (
+                      <button type='button' aria-label={'Rename ' + cal.displayName} title='Rename calendar'
+                        aria-haspopup='dialog' className='shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100'
+                        onClick={() => { setEditingColorId(null); onEditName({ id: cal.id, displayName: cal.displayName }); }}>
+                        <Pencil aria-hidden='true' className='h-3.5 w-3.5' />
+                      </button>
                     )}
 
                     <button

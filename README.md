@@ -208,6 +208,7 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 - **Conflict protection:** Conditional writes send `If-Match: "<etag>"` (or `If-None-Match: *` on creation). A `412 Precondition Failed` surfaces in the conflict modal (`keep_local` / `keep_remote`), and a full refresh never discards an unresolved local draft.
 
 ### 3. Modern Calendar & Time-Blocking UI
+- **Calendar management (development branch, not in `v0.2.0`):** Open **Calendars** on mobile or use the desktop sidebar. Select **+** to create a calendar for events and tasks, or the pencil next to a writable calendar to rename it. Enter a single-line name (up to 120 characters) and confirm. Names are saved on your CalDAV server; colors and visibility remain local to Calvora. Renaming does not move the collection or rewrite its events. The server must allow `MKCALENDAR` and `PROPPATCH`, respectively. Failed writes leave the draft available for correction. Calendar deletion is not supported.
 - **Instant search:** Press `/`, `Ctrl+K` or `Cmd+K`, or use the search button. Search cached event titles, descriptions and locations, plus task titles and descriptions, including completed tasks. Enter 2–120 characters. Results are scoped to your account, exclude events from hidden calendars, and show up to 30 matches. Use `↑` / `↓`, `Enter` and `Esc` to navigate, open or close results. Results refresh after sync without clearing the search field. Recurring series are searched through their stored master and overrides, not every generated occurrence.
 - **Responsive layout:** Calendar settings and tasks are docked on wide screens and open as drawers on smaller screens. Use the task's **Time-block** button when the task drawer is open.
 - **Light and dark modes:** Calvora follows the device theme initially. Use the sun or moon button to switch and save your preference in this browser.
@@ -257,6 +258,7 @@ Calvora enforces strict one-way layering (`CalDAV Client -> Sync & Cache Service
 │      SQLite (Drizzle) · ical.js · ETag Conflicts           │
 └─────────────────────────────┬──────────────────────────────┘
                               │ PROPFIND / REPORT / PUT / DELETE
+                              │ MKCALENDAR / PROPPATCH
                               ▼
 ┌────────────────────────────────────────────────────────────┐
 │                   Typed CalDAV Client                      │
@@ -287,7 +289,8 @@ calvora/
 │   ├── baikal/                  # Disposable Digest integration fixture
 │   └── radicale/                # Pre-configured Radicale server for local dev & tests
 ├── docs/
-│   ├── TODO_V0_2.md             # Development checklist and future improvements
+│   ├── TODO_V0_2.md             # Completed v0.2.0 release checklist
+│   ├── TODO_V0_3.md             # Current development checklist and calendar API
 │   ├── screenshots/             # Desktop and mobile UI previews (light & dark themes)
 │   └── ARCHITECTURE_PHASE_1.md  # Phase 1 architecture, DB schema, and API contract
 ├── Dockerfile                   # Build React and the Hono API, package runtime dependencies
@@ -301,7 +304,7 @@ calvora/
 
 ## Project Roadmap
 
-See the [v0.2.0 checklist and future backlog](docs/TODO_V0_2.md) for the current development status. Release history is maintained in the [changelog](CHANGELOG.md).
+See the [v0.3.0 development checklist](docs/TODO_V0_3.md) for ongoing work and the [v0.2.0 checklist](docs/TODO_V0_2.md) for the latest stable release. Release history is maintained in the [changelog](CHANGELOG.md).
 
 - [x] **Phase 1 — Architecture & Contracts:** Monorepo directory layout, Drizzle SQLite schema, REST API contract, and CalDAV sync + lossless `.ics` design (`docs/ARCHITECTURE_PHASE_1.md`).
 - [x] **Phase 2 — Backend Foundation & Sync Engine:** Workspace setup, `docker-compose.dev.yml` with Radicale, typed CalDAV client, SQLite cache & sync service, Hono API, and Vitest unit tests.
@@ -310,6 +313,7 @@ See the [v0.2.0 checklist and future backlog](docs/TODO_V0_2.md) for the current
 - [x] **Phase 4 — Drag-and-Drop & Production Docker:** Move and resize events, drag tasks onto the calendar, and serve the frontend and API from one container.
 - [x] **Phase 5 — Public Release Readiness (`v0.1.0`):** Responsive mobile/tablet drawers, light & dark themes, brand logo & favicon, README screenshots, security hardening (`CALDAV_ALLOWED_ORIGINS`, CSP, Fetch Metadata CSRF check, zero production `pnpm audit` advisories), GitHub Actions CI, and automated GHCR multi-arch release publishing.
 - [x] **`v0.2.0` — Sync, search and compatibility:** Automatic refresh, instant event and task search, Baïkal Digest support, connection throttling, session cleanup and live tests against both CalDAV servers.
+- [ ] **`v0.3.0` — In development:** Calendar creation and renaming are implemented on the development branch. See the [checklist](docs/TODO_V0_3.md) for verified features and remaining work.
 
 ---
 
@@ -324,7 +328,7 @@ See the [v0.2.0 checklist and future backlog](docs/TODO_V0_2.md) for the current
 - **Browser and API protections:** The production UI uses a same-origin script policy and disallows framing. API responses use `Cache-Control: no-store`; request bodies are limited to 1 MiB. Browser writes marked cross-origin by Fetch Metadata are rejected unless explicitly trusted.
 - **Zero telemetry & zero external CDNs:** No analytics, crash reporters, or external runtime CDN requests. Initial development setup requires network access to pull container images, npm packages, and optional Playwright browser binaries.
 - **Credential isolation:** CalDAV passwords are encrypted at rest with AES-256-GCM; raw credentials are never returned to the browser. The local SQLite cache itself stores readable calendar projections and `.ics` payloads, so protect the data volume and backups accordingly.
-- **Conflict protection:** Optimistic writes always carry `If-Match: "<etag>"` so external calendar clients are never silently overwritten.
+- **Conflict protection:** Event and task updates use ETag preconditions. New calendars use generated collection URLs and `If-None-Match: *`. Calendar renames require a successful DAV property response; the event conflict dialog does not apply to concurrent changes of a calendar name.
 - **Development stack warning:** The fixed `APP_SECRET`, plain-text Radicale test account, and `COOKIE_SECURE=false` in `docker-compose.dev.yml` are strictly for local development on a trusted machine.
 
 ---

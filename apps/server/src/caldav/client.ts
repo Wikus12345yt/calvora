@@ -29,7 +29,9 @@ import {
   buildCalendarMultigetReport,
   buildCtagPropfind,
   buildCurrentUserPrincipalPropfind,
+  buildDisplayNamePatch,
   buildEtagListPropfind,
+  buildMkCalendar,
   buildSyncCollectionReport,
 } from './xml-builder.js';
 import {
@@ -40,6 +42,7 @@ import {
   parseCtagAndSyncToken,
   parseCurrentUserPrincipal,
   parseEtagList,
+  parseMultistatus,
   parseSyncCollection,
 } from './xml-parser.js';
 
@@ -142,6 +145,9 @@ export class CaldavClient {
         if ([301, 302, 303, 307, 308].includes(response.status)) {
           const location = response.headers.get('location');
           await response.body?.cancel();
+          if (method === 'MKCALENDAR' || method === 'PROPPATCH') {
+            throw new CaldavError('Refusing to redirect a calendar write to a different resource');
+          }
           if (!location || redirects >= 5 || (response.status === 303 && method !== 'GET')) {
             throw new CaldavError('Invalid or excessive CalDAV redirects');
           }
@@ -259,6 +265,52 @@ export class CaldavClient {
       ...cal,
       href: this.resolvePath(cal.href),
     }));
+  }
+
+  async createCalendar(href: string, displayName: string): Promise<void> {
+    const response = await this.request('MKCALENDAR', href, {
+      headers: { 'Content-Type': 'application/xml; charset=utf-8', 'If-None-Match': '*' },
+      body: buildMkCalendar(displayName),
+      allowStatuses: [403],
+    });
+    await response.body?.cancel();
+    if (response.status !== 201) {
+      throw new CaldavError(`Calendar creation was not confirmed (HTTP ${response.status})`, response.status);
+    }
+  }
+
+  async renameCalendar(href: string, displayName: string): Promise<void> {
+    const response = await this.request('PROPPATCH', href, {
+      headers: { 'Content-Type': 'application/xml; charset=utf-8' },
+      body: buildDisplayNamePatch(displayName),
+      allowStatuses: [403],
+    });
+    if (response.status !== 207) {
+      await response.body?.cancel();
+      throw new CaldavError(`Calendar rename was not confirmed (HTTP ${response.status})`, response.status);
+    }
+
+    let report: ReturnType<typeof parseMultistatus>;
+    try {
+      report = parseMultistatus(await response.text(), { strict: true });
+    } catch {
+      throw new CaldavError('Invalid CalDAV response to calendar rename');
+    }
+
+    // Baïkal omits the trailing slash in its PROPPATCH response; Radicale keeps it.
+    const path = (value: string) => this.resolvePath(value).replace(/\/$/, '');
+    const [target] = report.responses;
+    if (!target || report.responses.length !== 1 || path(target.href) !== path(href)) {
+      throw new CaldavError('CalDAV did not confirm the requested calendar');
+    }
+    const failed = target.propstats.find(ps => ps.statusCode !== 200);
+    const status = failed?.statusCode ?? target.statusCode ?? 200;
+    if (status !== 200) {
+      throw new CaldavError(`Calendar rename was rejected (DAV ${status})`, status);
+    }
+    if (!target.propstats.some(ps => Object.hasOwn(ps.prop, 'displayname'))) {
+      throw new CaldavError('CalDAV did not confirm the display name change');
+    }
   }
 
   async getCollectionSyncMeta(

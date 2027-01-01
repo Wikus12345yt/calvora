@@ -142,29 +142,64 @@ export function useCalendarsQuery() {
   });
 }
 
+// Collection writes must be confirmed by CalDAV before a new name is shown.
+export function useSaveCalendarNameMutation(sessionId: string) {
+  const qc = useQueryClient();
+  const current = () => qc.getQueryData<AuthSessionPayload>(queryKeys.session)?.session.id === sessionId;
+  return useMutation({
+    retry: false,
+    networkMode: 'always',
+    mutationFn: ({ id, displayName }: { id: string | null; displayName: string }) =>
+      id === null ? calendarsApi.create({ displayName }) : calendarsApi.update(id, { displayName }),
+    onSuccess: async () => {
+      if (!current()) return;
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.calendars }),
+        qc.invalidateQueries({ queryKey: queryKeys.search(sessionId) }),
+      ]);
+    },
+    onError: (error) => {
+      if (current() && error instanceof ApiClientError && error.code === 'UNAUTHORIZED') {
+        void qc.invalidateQueries({ queryKey: queryKeys.session });
+      }
+    },
+  });
+}
+
+type CalendarPreferences = Pick<UpdateCalendarRequest, 'visible' | 'color'>;
+
 export function useUpdateCalendarMutation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: UpdateCalendarRequest }) =>
+    mutationFn: ({ id, payload }: { id: string; payload: CalendarPreferences }) =>
       calendarsApi.update(id, payload),
     onMutate: async ({ id, payload }) => {
       await qc.cancelQueries({ queryKey: queryKeys.calendars });
+      const sessionId = qc.getQueryData<AuthSessionPayload>(queryKeys.session)?.session.id;
       const prev = qc.getQueryData<{ calendars: CalendarDto[] }>(queryKeys.calendars);
       if (prev) {
         qc.setQueryData<{ calendars: CalendarDto[] }>(queryKeys.calendars, {
           calendars: prev.calendars.map((cal) => (cal.id === id ? { ...cal, ...payload } : cal)),
         });
       }
-      return { prev };
+      return { previous: prev?.calendars.find(cal => cal.id === id), sessionId };
     },
-    onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) {
-        qc.setQueryData(queryKeys.calendars, ctx.prev);
-      }
+    onError: (_err, { id, payload }, ctx) => {
+      const previous = ctx?.previous;
+      if (!previous || ctx.sessionId !== qc.getQueryData<AuthSessionPayload>(queryKeys.session)?.session.id) return;
+      // Only roll back the changed preferences, not another write's confirmed name or collection.
+      qc.setQueryData<{ calendars: CalendarDto[] }>(queryKeys.calendars, data => data && ({
+        calendars: data.calendars.map(cal => cal.id !== id ? cal : {
+          ...cal,
+          color: cal.color === payload.color ? previous.color : cal.color,
+          visible: cal.visible === payload.visible ? previous.visible : cal.visible,
+        }),
+      }));
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.calendars });
       void qc.invalidateQueries({ queryKey: queryKeys.eventsAll });
+      void qc.invalidateQueries({ queryKey: queryKeys.searchAll });
     },
   });
 }

@@ -42,11 +42,6 @@ Status: [v0.2.0 released on 2027-01-01](https://github.com/Wikus12345yt/calvora/
 - [x] Publish `v0.2.0` from `85bff80` after [main CI](https://github.com/Wikus12345yt/calvora/actions/runs/53112623757) and the [tag build](https://github.com/Wikus12345yt/calvora/actions/runs/53112937643) passed.
 - [x] Verify public GHCR manifests for `linux/amd64` and `linux/arm64`, including the version and revision labels. At publication, `0.2.0` and `latest` both resolved to `sha256:e4bb1c89af9a1ea63311c5db9a66a1d5837c2c98417ece716e3bb6a1f884532f`.
 
-## Backlog (future v0.3.0+)
+## Follow-up work
 
-- [ ] Calendar creation and rename (`MKCALENDAR` / `PROPPATCH`).
-- [ ] `.ics` file import and single-event / calendar export.
-- [ ] `VALARM` reminder editor and browser notifications.
-- [ ] User preferences: start of week, 12h/24h format, EN/PL localization.
-- [ ] Month-view drag-and-drop rescheduling.
-- [ ] PWA manifest and installability.
+The [v0.3.0 development checklist](TODO_V0_3.md) tracks calendar management, `.ics` import and export, reminders, localization, month-view drag-and-drop and installability. These features are not included in the `v0.2.0` release.
