@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS build
 WORKDIR /workspace
 # Native builds can compile SQLite if the prebuilt binding is unavailable.
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
@@ -24,7 +24,7 @@ RUN mkdir /data && if [ "$BUILDARCH" != "$TARGETARCH" ]; then \
       node_modules/.bin/prebuild-install --arch="$TARGETARCH"; \
     fi
 
-FROM node:22-bookworm-slim AS runtime
+FROM node:26-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PORT=3001 DB_PATH=/data/calvora.db COOKIE_SECURE=true
 COPY --from=build --chown=node:node /data/ /data/
