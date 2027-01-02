@@ -47,6 +47,18 @@ describe('HTTP API policy', () => {
     expect(response.headers.has('set-cookie')).toBe(false);
   });
 
+  it.each([
+    ['https://other.example.org', 403],
+    ['null', 403],
+    ['https://calendar.example.org', 204],
+  ] as const)('checks Origin %s when Fetch Metadata is missing', async (origin, status) => {
+    const { app } = setup();
+    const response = await app.request('https://calendar.example.org/api/auth/logout', {
+      method: 'POST', headers: { Origin: origin },
+    });
+    expect(response.status).toBe(status);
+  });
+
   it('permits same-origin browser writes through a reverse proxy', async () => {
     const { app } = setup();
     const response = await app.request('/api/auth/logout', {

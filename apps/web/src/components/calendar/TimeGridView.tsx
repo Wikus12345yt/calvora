@@ -108,14 +108,14 @@ export function TimeGridView({
   const gridColsStyle = {
     gridTemplateColumns:
       days.length > 1
-        ? '56px repeat(' + days.length + ', minmax(112px, 1fr))'
+        ? '56px repeat(' + days.length + ', minmax(0, 1fr))'
         : '56px minmax(0, 1fr)',
   };
 
   return (
     <div className='flex-1 flex flex-col min-h-0 min-w-0 bg-white'>
-      <div ref={scrollRef} className='flex-1 overflow-auto relative min-h-0 min-w-0'>
-        <div className={days.length > 1 ? 'min-w-[840px]' : 'w-full'}>
+      <div ref={scrollRef} data-time-grid className='flex-1 overflow-auto relative min-h-0 min-w-0'>
+        <div className={days.length > 1 ? 'min-w-[840px] lg:min-w-[672px]' : 'w-full'}>
           <div className='sticky top-0 z-30 bg-white'>
             <div className='grid border-b border-slate-200 bg-white' style={gridColsStyle}>
               <div className='sticky left-0 z-40 bg-white border-r border-slate-200 px-1.5 py-2 flex items-end justify-end'>

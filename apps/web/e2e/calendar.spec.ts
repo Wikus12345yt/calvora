@@ -27,7 +27,12 @@ async function write(page: Page, method: string, path: string, click: () => Prom
 }
 
 test('connects, switches views by keyboard and signs out', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await login(page);
+  const columns = page.locator('[data-grid-date]');
+  await expect(columns).toHaveCount(7);
+  const grid = page.locator('[data-time-grid]');
+  expect(await grid.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const views = page.getByRole('group', { name: 'Calendar view' });
   await expect(views.getByRole('button', { name: 'Week', pressed: true })).toBeVisible();
   for (const [key, name] of [['d', 'Day'], ['m', 'Month'], ['w', 'Week']] as const) {

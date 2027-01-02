@@ -60,7 +60,7 @@ docker compose ps
 curl -fsS http://127.0.0.1:3001/api/health
 ```
 
-Forward **HTTPS** from a reverse proxy on the same host to `http://127.0.0.1:3001` at the site root. Keep the instance private or restrict access at the proxy: the login form lets a user specify a server for the backend to contact. Use the CalDAV URL reachable **from the container**; `localhost` there is Calvora itself. Prefer HTTPS for the upstream connection too.
+Forward **HTTPS** from a reverse proxy on the same host to `http://127.0.0.1:3001` at the site root. Preserve the public `Host` header including any non-default port for browsers that omit `Sec-Fetch-Site`. Keep the instance private or restrict access at the proxy: the login form lets a user specify a server for the backend to contact. Use the CalDAV URL reachable **from the container**; `localhost` there is Calvora itself. Prefer HTTPS for the upstream connection too.
 
 | `.env` setting | Default | Purpose |
 | --- | --- | --- |
