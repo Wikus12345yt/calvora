@@ -3,7 +3,7 @@ import {
   formatHeaderRangeLabel, formatHourLabel, formatTimeInTimezone, getMonthGridDateKeys, getViewRange, getWeekDateKeys,
 } from './datetime';
 import {
-  getCalendarPreferences, moveCalendar, orderCalendars, parseCalendarPreferences, parsePreferences,
+  assignToGroup, calendarSections, getCalendarPreferences, moveCalendar, orderCalendars, parseCalendarPreferences, parsePreferences,
   updateCalendarPreferences, visibilityChanges, visibilityToRestore, withDefaultFirst,
 } from './preferences';
 
@@ -59,7 +59,7 @@ describe('display preferences', () => {
 describe('calendar preferences', () => {
   const list = (...ids: string[]) => ids.map((id) => ({ id, visible: true }));
   const ids = (calendars: Array<{ id: string }>) => calendars.map((calendar) => calendar.id).join('');
-  const empty = { order: [], eventCalendarId: null, taskCalendarId: null, previousVisibility: null };
+  const empty = { order: [], groups: [], eventCalendarId: null, taskCalendarId: null, previousVisibility: null };
   afterEach(() => vi.unstubAllGlobals());
 
   it('ignores damaged stored values and keeps the valid ones', () => {
@@ -94,6 +94,43 @@ describe('calendar preferences', () => {
     expect(moveCalendar(list('a', 'b', 'c'), 'b', 1).join('')).toBe('acb');
     expect(moveCalendar(list('a', 'b', 'c'), 'a', -1).join('')).toBe('abc');
     expect(moveCalendar(list('a', 'b', 'c'), 'c', 1).join('')).toBe('abc');
+  });
+
+  it('ignores damaged groups and keeps a calendar in one group only', () => {
+    const groups = (value: unknown) => parseCalendarPreferences(JSON.stringify({ groups: value })).groups;
+    for (const value of ['x', {}, [null, 3, 'a', {}, { id: 'g' }, { id: 'g', name: '  ' }, { id: 4, name: 'Work' }]]) {
+      expect(groups(value)).toEqual([]);
+    }
+    expect(groups([
+      { id: 'g', name: ' Work ', collapsed: 'yes', calendarIds: ['a', 7, 'a'] },
+      { id: 'g', name: 'Same id', calendarIds: ['b'] },
+      { id: 'h', name: 'Home', collapsed: true, calendarIds: ['a', 'c'] },
+      { id: 'i', name: 'Empty', calendarIds: 'c' },
+    ])).toEqual([
+      { id: 'g', name: 'Work', collapsed: false, calendarIds: ['a'] },
+      { id: 'h', name: 'Home', collapsed: true, calendarIds: ['c'] },
+      { id: 'i', name: 'Empty', collapsed: false, calendarIds: [] },
+    ]);
+  });
+
+  it('shows groups first, ignores calendars that disappeared and moves within a group', () => {
+    const group = (id: string, ...calendarIds: string[]) => ({ id, name: id, collapsed: true, calendarIds });
+    const view = (calendars: Array<{ id: string }>, groups: ReturnType<typeof group>[]) =>
+      calendarSections(calendars, groups).map((section) => `${section.group?.id ?? '-'}:${ids(section.calendars)}`);
+    const all = list('a', 'b', 'c', 'd');
+    expect(view(all, [])).toEqual(['-:abcd']);
+    expect(view([], [])).toEqual(['-:']);
+    const groups = [group('g', 'd', 'gone', 'b'), group('h')];
+    expect(view(all, groups)).toEqual(['g:bd', 'h:', '-:ac']);
+    expect(view(list('b'), groups)).toEqual(['g:b', 'h:']);
+
+    // The sidebar passes calendars in the order it shows them.
+    const shown = calendarSections(all, groups).flatMap((section) => section.calendars);
+    expect(view(orderCalendars(all, moveCalendar(shown, 'd', -1)), groups)).toEqual(['g:db', 'h:', '-:ac']);
+
+    const assigned = assignToGroup(groups, all, 'b', 'h');
+    expect(assigned).toEqual([group('g', 'd'), { ...group('h', 'b'), collapsed: false }]);
+    expect(assignToGroup(assigned, all, 'b', null)).toEqual([group('g', 'd'), { ...group('h'), collapsed: false }]);
   });
 
   it('puts the default first and falls back when it disappears or becomes read-only', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRruleFromFormState, changedRrule, monthlyPosition, NO_RECURRENCE, parseRruleToFormState,
-  recurrenceError, ruleStartDateKey, type RuleContext,
+  changeRuleCount, recurrenceError, remainingRule, ruleStartDateKey, type RuleContext,
 } from './rrule';
 
 const warsaw: RuleContext = { isAllDay: false, timezone: 'Europe/Warsaw', startUtcMs: Date.UTC(2027, 0, 5, 9) };
@@ -100,4 +100,18 @@ it('reports incomplete rules', () => {
   expect(recurrenceError({ ...daily, end: 'until', until: '2027-01-04' }, '2027-01-05')).not.toBeNull();
   expect(recurrenceError({ ...daily, end: 'until', until: '2027-01-05' }, '2027-01-05')).toBeNull();
   expect(recurrenceError({ ...daily, preset: 'CUSTOM' }, '2027-01-05')).not.toBeNull();
+});
+
+it('shows the remaining number of events for a part of the series', () => {
+  for (const rule of ['FREQ=DAILY;COUNT=10', 'FREQ=MONTHLY;COUNT=10;BYDAY=2WE,4WE']) {
+    const rest = remainingRule(rule, 7);
+    expect(rest).toBe(rule.replace('10', '7'));
+    const state = changeRuleCount(parseRruleToFormState(rule, warsaw), rule, rest);
+    expect(state).toEqual(parseRruleToFormState(rest, warsaw));
+    expect(changeRuleCount(state, rest, rule)).toEqual(parseRruleToFormState(rule, warsaw));
+    expect(changedRrule(state, rest, warsaw, warsaw)).toBeUndefined();
+  }
+  const edited = { ...parseRruleToFormState('FREQ=DAILY;COUNT=10', warsaw), count: '4' };
+  expect(changeRuleCount(edited, 'FREQ=DAILY;COUNT=10', 'FREQ=DAILY;COUNT=7')).toEqual(edited);
+  expect(remainingRule('FREQ=DAILY', undefined)).toBe('FREQ=DAILY');
 });

@@ -94,6 +94,38 @@ describe('Hono + SQLite + live Radicale', () => {
     created.delete(todo.uid);
   });
 
+  it('restores a deleted occurrence and a deleted series, but never over a newer remote version', async () => {
+    const calendarId = await connect();
+    const response = await api('events', 'POST', { calendarId, summary: 'Undo series', rrule: 'FREQ=DAILY;COUNT=3',
+      start: '2026-07-01T10:00:00Z', end: '2026-07-01T11:00:00Z' });
+    const { event: { uid } } = z.object({ event: z.object({ uid: z.string() }) }).parse(await response.json());
+    created.add(uid);
+    const original = await (await dav(uid)).text();
+    async function remove(params: Record<string, string>) {
+      const deleted = await api(`events/${uid}?${new URLSearchParams({ calendarId, ...params })}`, 'DELETE');
+      expect(deleted.status).toBe(200);
+      return z.object({ undoToken: z.string() }).parse(await deleted.json()).undoToken;
+    }
+    const occurrence = { scope: 'this', recurrenceId: '2026-07-02T10:00:00.000Z' };
+
+    let token = await remove(occurrence);
+    expect(await (await dav(uid)).text()).toContain('EXDATE');
+    expect((await api('undo', 'POST', { token })).status).toBe(200);
+    expect(await (await dav(uid)).text()).toBe(original);
+
+    token = await remove({});
+    expect((await dav(uid)).status).toBe(404);
+    expect((await api('undo', 'POST', { token })).status).toBe(200);
+    expect(await (await dav(uid)).text()).toBe(original);
+
+    token = await remove(occurrence);
+    const current = await dav(uid);
+    const edited = (await current.text()).replace('SUMMARY:Undo series', 'SUMMARY:Newer');
+    expect((await dav(uid, 'PUT', edited, current.headers.get('etag')!)).ok).toBe(true);
+    expect((await api('undo', 'POST', { token })).status).toBe(409);
+    expect(await (await dav(uid)).text()).toContain('SUMMARY:Newer');
+  });
+
   it('imports external edits, protects a conflicting draft on refresh, and syncs remote deletion', async () => {
     const calendarId = await connect();
     const response = await api('events', 'POST', {

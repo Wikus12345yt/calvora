@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { z } from 'zod';
-import { CalendarDtoSchema, SearchResponseSchema, SyncResultDtoSchema } from '@calvora/shared';
+import { CalendarDtoSchema, SearchResponseSchema, SyncResultDtoSchema, UndoResultSchema } from '@calvora/shared';
 import { createApp } from '../../app.js';
 import { CaldavClient } from '../../caldav/client.js';
 import { loadEnv } from '../../config/env.js';
@@ -58,8 +58,16 @@ it.skipIf(!target)('discovers Baïkal over Digest, writes an event, imports a se
       expect.objectContaining({ calendarId, summary: 'Digest updated', componentType: 'VEVENT' }),
     );
     const params = new URLSearchParams({ calendarId, etag: edited.etag! });
-    expect((await api(`events/${event.uid}?${params}`, 'DELETE')).status).toBe(200);
+    const deleted = await api(`events/${event.uid}?${params}`, 'DELETE');
+    expect(deleted.status).toBe(200);
     expect((await remote.listObjectEtags(calendar!.href)).map(obj => obj.href)).not.toContain(href);
+    const { undoToken } = z.object({ undoToken: z.string() }).parse(await deleted.json());
+    const undone = await api('undo', 'POST', { token: undoToken });
+    expect(undone.status).toBe(200);
+    const restored = await remote.getObject(href);
+    expect(restored.rawIcs).toContain('SUMMARY:Digest updated');
+    expect(UndoResultSchema.parse(await undone.json()).etag).toBe(restored.etag);
+    await remote.deleteObject(href, { ifMatch: restored.etag });
     href = undefined;
     expect((await api('auth/logout', 'POST')).status).toBe(204);
   } finally {

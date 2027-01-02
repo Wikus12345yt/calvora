@@ -69,9 +69,18 @@ export function useDisplayPreferences(): DisplayPreferences {
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
+/** A calendar belongs to at most one group. */
+export interface CalendarGroup {
+  id: string;
+  name: string;
+  collapsed: boolean;
+  calendarIds: string[];
+}
+
 /** Calendar choices of one account in this browser. */
 export interface CalendarPreferences {
   order: string[];
+  groups: CalendarGroup[];
   eventCalendarId: string | null;
   taskCalendarId: string | null;
   /** Visibility before "show only", or null when there is nothing to return to. */
@@ -81,6 +90,26 @@ export interface CalendarPreferences {
 const CALENDARS_KEY = 'calvora-calendars:';
 const calendarPreferences = new Map<string, CalendarPreferences>();
 
+const id = (item: unknown) => (typeof item === 'string' && item ? item : null);
+const idList = (value: unknown) =>
+  (Array.isArray(value) ? [...new Set(value.filter((item) => id(item) !== null) as string[])] : []);
+
+function parseGroups(value: unknown): CalendarGroup[] {
+  const groups: CalendarGroup[] = [];
+  for (const item of Array.isArray(value) ? value as Array<Partial<CalendarGroup> | null> : []) {
+    const groupId = id(item?.id);
+    const name = id(item?.name)?.trim();
+    if (!groupId || !name || groups.some((group) => group.id === groupId)) continue;
+    groups.push({
+      id: groupId,
+      name,
+      collapsed: item?.collapsed === true,
+      calendarIds: idList(item?.calendarIds).filter((calendarId) => !groups.some((group) => group.calendarIds.includes(calendarId))),
+    });
+  }
+  return groups;
+}
+
 export function parseCalendarPreferences(raw: string | null): CalendarPreferences {
   let value: Record<string, unknown> = {};
   try {
@@ -89,10 +118,10 @@ export function parseCalendarPreferences(raw: string | null): CalendarPreference
   } catch {
     // Damaged values are replaced by the next change.
   }
-  const id = (item: unknown) => (typeof item === 'string' && item ? item : null);
   const previous = value.previousVisibility;
   return {
-    order: Array.isArray(value.order) ? [...new Set(value.order.filter((item) => id(item) !== null) as string[])] : [],
+    order: idList(value.order),
+    groups: parseGroups(value.groups),
     eventCalendarId: id(value.eventCalendarId),
     taskCalendarId: id(value.taskCalendarId),
     previousVisibility: previous && typeof previous === 'object' && !Array.isArray(previous) &&
@@ -153,6 +182,29 @@ export function moveCalendar(calendars: Array<{ id: string }>, id: string, delta
   if (from < 0 || to < 0 || to >= order.length) return order;
   [order[from], order[to]] = [order[to]!, order[from]!];
   return order;
+}
+
+/** Calendars by group, then the rest. Without groups there is one section with all calendars. */
+export function calendarSections<T extends { id: string }>(
+  calendars: T[], groups: CalendarGroup[],
+): Array<{ group: CalendarGroup | null; calendars: T[] }> {
+  const sections = groups.map((group) => ({
+    group, calendars: calendars.filter(({ id }) => group.calendarIds.includes(id)),
+  }));
+  const rest = calendars.filter(({ id }) => !groups.some((group) => group.calendarIds.includes(id)));
+  return rest.length > 0 || groups.length === 0 ? [...sections, { group: null, calendars: rest }] : sections;
+}
+
+/** Puts a calendar in one group, or in none, and opens that group. Forgets calendars that no longer exist. */
+export function assignToGroup(
+  groups: CalendarGroup[], calendars: Array<{ id: string }>, calendarId: string, groupId: string | null,
+): CalendarGroup[] {
+  return groups.map((group) => {
+    const calendarIds = group.calendarIds.filter((id) => id !== calendarId && calendars.some((cal) => cal.id === id));
+    return group.id === groupId
+      ? { ...group, collapsed: false, calendarIds: [...calendarIds, calendarId] }
+      : { ...group, calendarIds };
+  });
 }
 
 type Visibility = Record<string, boolean>;

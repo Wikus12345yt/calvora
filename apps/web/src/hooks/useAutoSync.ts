@@ -1,3 +1,4 @@
+import { errorText } from '../lib/errors';
 import { t, tn } from '../lib/i18n';
 import { useEffect, useRef } from 'react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
@@ -60,7 +61,7 @@ export function startAutoSync(
         return;
       }
       if (!manual && !navigator.onLine) return;
-      const message = err instanceof Error ? err.message : t('Unexpected error occurred.');
+      const message = errorText(err);
       if (manual || message !== lastError) showNotice('error', t('Sync failed: {error}', { error: message }));
       lastError = message;
     } finally {

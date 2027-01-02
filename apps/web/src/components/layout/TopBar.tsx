@@ -1,4 +1,5 @@
 import { t } from '../../lib/i18n';
+import type { ReactNode } from 'react';
 import type { AccountDto } from '@calvora/shared';
 import {
   AlertTriangle, ChevronLeft, ChevronRight, LogOut, PanelLeft, PanelRight, Plus, RefreshCw, Search,
@@ -15,6 +16,7 @@ interface TopBarProps {
   isSyncing: boolean;
   conflictsCount: number;
   todoPanelOpen: boolean;
+  reminders: ReactNode;
   onNavigate: (direction: 'prev' | 'next' | 'today') => void;
   onChangeView: (view: AppView) => void;
   onChangeTimezone: (tz: string) => void;
@@ -37,7 +39,7 @@ const VIEWS = [
 const iconButton = 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100';
 
 export function TopBar({
-  account, view, anchorDateKey, timezone, isSyncing, conflictsCount, todoPanelOpen,
+  account, view, anchorDateKey, timezone, isSyncing, conflictsCount, todoPanelOpen, reminders,
   onNavigate, onChangeView, onChangeTimezone, onSearch, onSync, onNewEvent, onOpenConflicts,
   onOpenCalendars, onToggleTodoPanel, onLogout,
 }: TopBarProps) {
@@ -84,6 +86,7 @@ export function TopBar({
           className={(todoPanelOpen ? 'inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-700' : iconButton) + ' max-sm:hidden'}>
           <PanelRight className='h-[18px] w-[18px]' />
         </button>
+        {reminders}
         <ThemeToggle />
         <button type='button' onClick={onLogout} title={`${t('Disconnect')} (${account.username})`}
           aria-label={t('Disconnect')} className={iconButton + ' hover:text-red-600'}>

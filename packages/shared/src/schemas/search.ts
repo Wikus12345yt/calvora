@@ -31,6 +31,7 @@ export const SearchResultSchema = z.object({
   calendarName: z.string(),
   componentType: ComponentTypeSchema,
   summary: z.string(),
+  /** For a recurring event this is one occurrence: the next one, or the last one when the series has ended. */
   atUtcMs: z.number().int().nullable(),
   isAllDay: z.boolean(),
   /** Present only for a task whose deadline is a date: atUtcMs is then UTC midnight. */
@@ -40,6 +41,9 @@ export type SearchResult = z.infer<typeof SearchResultSchema>;
 
 export const SearchResponseSchema = z.object({
   results: z.array(SearchResultSchema).max(30),
+  /** Further rows exist. They can turn out to be series without an occurrence in the range, so a page may be short or empty. */
   hasMore: z.boolean(),
+  /** Offset of the next page. Counting results instead repeats rows, because skipped series also use an offset. */
+  nextOffset: z.number().int().optional(),
 });
 export type SearchResponse = z.infer<typeof SearchResponseSchema>;

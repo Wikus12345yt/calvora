@@ -148,7 +148,8 @@ describe('background sync', () => {
     const failure = new ApiClientError(401, 'CALDAV_AUTH_FAILED', 'Invalid CalDAV credentials');
     trigger.mockRejectedValue(failure);
     await advance(240_000);
-    expect(notice).toHaveBeenCalledExactlyOnceWith('error', 'Sync failed: Invalid CalDAV credentials');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('error',
+      'Sync failed: The CalDAV server refused access. Check your password and calendar permissions.');
     trigger.mockResolvedValueOnce(result);
     await advance(240_000);
     expect(notice).toHaveBeenCalledTimes(2);

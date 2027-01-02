@@ -23,7 +23,8 @@ function getZonedFormatter(timeZone: string): Intl.DateTimeFormat {
 export function isValidIanaTimezone(tz: string | null | undefined): tz is string {
   if (!tz) return false;
   try {
-    Intl.DateTimeFormat(undefined, { timeZone: tz });
+    // Building a formatter is slow, and expanding a series asks several times for every date.
+    getZonedFormatter(tz);
     return true;
   } catch {
     return false;

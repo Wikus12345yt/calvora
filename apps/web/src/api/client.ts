@@ -23,6 +23,7 @@ import type {
   TimeBlockTodoRequest,
   TodoDto,
   TriggerSyncRequest,
+  UndoResult,
   UpdateCalendarRequest,
   UpdateEventRequest,
   UpdatePreferencesRequest,
@@ -237,12 +238,12 @@ export const eventsApi = {
   previewRecurrence(query: RecurrencePreviewQuery, signal?: AbortSignal): Promise<RecurrencePreview> {
     return request(`/events/recurrence-preview?${new URLSearchParams(query)}`, { signal });
   },
-  remove(uid: string, query: DeleteEventRequest): Promise<{ deleted: boolean; mode: string }> {
+  remove(uid: string, query: DeleteEventRequest): Promise<{ deleted: boolean; undoToken?: string }> {
     const qs = new URLSearchParams({ calendarId: query.calendarId });
     if (query.etag) qs.set('etag', query.etag);
     if (query.scope) qs.set('scope', query.scope);
     if (query.recurrenceId) qs.set('recurrenceId', query.recurrenceId);
-    return request<{ deleted: boolean; mode: string }>(
+    return request<{ deleted: boolean; undoToken?: string }>(
       `/events/${encodeURIComponent(uid)}?${qs.toString()}`,
       { method: 'DELETE' },
     );
@@ -266,10 +267,10 @@ export const todosApi = {
       body: JSON.stringify(payload),
     });
   },
-  remove(uid: string, query: DeleteTodoQuery): Promise<{ deleted: boolean }> {
+  remove(uid: string, query: DeleteTodoQuery): Promise<{ deleted: boolean; undoToken?: string }> {
     const qs = new URLSearchParams({ calendarId: query.calendarId });
     if (query.etag) qs.set('etag', query.etag);
-    return request<{ deleted: boolean }>(`/todos/${encodeURIComponent(uid)}?${qs.toString()}`, {
+    return request<{ deleted: boolean; undoToken?: string }>(`/todos/${encodeURIComponent(uid)}?${qs.toString()}`, {
       method: 'DELETE',
     });
   },
@@ -287,6 +288,10 @@ export const todosApi = {
     });
   },
 };
+
+export function undoDelete(token: string): Promise<UndoResult> {
+  return request<UndoResult>('/undo', { method: 'POST', body: JSON.stringify({ token }) });
+}
 
 export const conflictsApi = {
   list(): Promise<{ conflicts: ConflictDto[] }> {

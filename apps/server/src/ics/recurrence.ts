@@ -24,14 +24,14 @@ export interface ExpandEventsParams {
   limit?: number;
 }
 
-const MAX_RECURRENCE_ITERATIONS = 5000;
+export const MAX_RECURRENCE_ITERATIONS = 5000;
 const MAX_RULE_CHECKS = 10_000;
 
 /**
  * Without a VTIMEZONE, ical.js compares local start times with a UTC UNTIL as if both were UTC.
  * Expressing UNTIL in the series timezone keeps the last day correct. The component is not saved.
  */
-function alignUntil(rule: ICAL.Recur, start: ICAL.Time, timezone: string): void {
+export function alignUntil(rule: ICAL.Recur, start: ICAL.Time, timezone: string): void {
   const until = rule.until;
   if (!until || until.isDate || start.isDate || until.zone !== ICAL.Timezone.utcTimezone ||
       start.zone !== ICAL.Timezone.localTimezone) return;
@@ -185,6 +185,7 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
     reminderMinutes: readReminders(master).reminderMinutes,
   };
 
+  let remainingCount: number | undefined;
   const occurrences: EventOccurrenceDto[] = [];
   const emittedOverrideKeys = new Set<string>();
 
@@ -220,7 +221,9 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
       linkedTodoUid:
         getStringProp(comp, 'x-calvora-todo-uid') ?? getStringProp(master, 'x-calvora-todo-uid'),
       ...readReminders(comp),
-      ...(series && { series: comp === master ? series : { ...series, ...masterText } }),
+      ...(series && { series: {
+        ...series, ...(comp !== master && masterText), ...(remainingCount !== undefined && { remainingCount }),
+      } }),
     };
   };
 
@@ -250,6 +253,19 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
     return occurrences;
   }
 
+  // ical.js leaves DTSTART out of a series that consists of RDATE only.
+  if (!rruleString && !master.getAllProperties('rdate').some((prop) => prop.getValues().some((value) =>
+    value instanceof ICAL.Time && icalTimeToUtcMs(value, extractPropTimezone(prop), masterTz) === masterStartUtcMs))) {
+    const first = new ICAL.Property('rdate');
+    first.setValue(masterStartVal.clone());
+    master.addProperty(first);
+  }
+
+  const countedRule = master.getFirstPropertyValue('rrule');
+  const counter = countedRule instanceof ICAL.Recur && countedRule.count
+    ? { left: countedRule.count, dates: countedRule.iterator(masterStartVal), next: null as ICAL.Time | null } : null;
+  if (counter) counter.next = counter.dates.next();
+
   const exdateKeys = collectExdateKeys(master, masterTz);
   const expand = new ICAL.RecurExpansion({
     component: master,
@@ -261,13 +277,20 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
 
   while (occurrences.length < limit && guard < MAX_RECURRENCE_ITERATIONS && (nextTime = expand.next()) != null) {
     guard += 1;
-    const occStartUtcMs = icalTimeToUtcMs(nextTime, masterTz, calendarTimezone);
+    // An RDATE in UTC keeps its own zone in a series with a local start.
+    const occStartUtcMs = icalTimeToUtcMs(nextTime,
+      nextTime.zone === ICAL.Timezone.utcTimezone ? 'UTC' : masterTz, calendarTimezone);
 
     if (occStartUtcMs > rangeEndUtcMs + 86_400_000) {
       break;
     }
 
     const recKey = formatRecurrenceKey(occStartUtcMs, nextTime.isDate);
+    while (counter?.next && counter.next.compare(nextTime) < 0) {
+      counter.next = counter.dates.next();
+      counter.left -= 1;
+    }
+    remainingCount = counter?.next?.compare(nextTime) === 0 ? counter.left : undefined;
 
     if (exdateKeys.has(recKey)) {
       continue;
@@ -307,6 +330,7 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
     }
   }
 
+  remainingCount = undefined;
   for (const [recKey, overrideComp] of overrideMap.entries()) {
     if (emittedOverrideKeys.has(recKey) || exdateKeys.has(recKey)) continue;
     const ovStartProp = overrideComp.getFirstProperty('dtstart');

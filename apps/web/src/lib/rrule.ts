@@ -221,6 +221,25 @@ export function changedRrule(
   return moved && initial.end === 'until' && untilOf(rule) !== untilOf(original) ? rule : undefined;
 }
 
+const COUNT = /(^|;)COUNT=(\d+)/i;
+
+/** The rule as it applies from a later occurrence, when only some of COUNT remain. */
+export function remainingRule(rule: string, remaining: number | undefined): string {
+  return remaining === undefined ? rule : rule.replace(COUNT, `$1COUNT=${remaining}`);
+}
+
+/** Keep an unedited number of events in step when the form starts to describe another part of the series. */
+export function changeRuleCount(state: RecurrenceFormState, from: string, to: string): RecurrenceFormState {
+  const [before, after] = [COUNT.exec(from)?.[2], COUNT.exec(to)?.[2]];
+  if (!before || !after) return state;
+  return {
+    ...state,
+    count: state.end === 'count' && state.count === before ? after : state.count,
+    customRrule: COUNT.exec(state.customRrule)?.[2] === before
+      ? state.customRrule.replace(COUNT, `$1COUNT=${after}`) : state.customRrule,
+  };
+}
+
 /** Defaults for a monthly position, such as "second Tuesday", taken from the start date. */
 export function monthlyPosition(startDateKey: string): Pick<RecurrenceFormState, 'position' | 'positionDay'> {
   const { year, month, day } = parseDateKey(startDateKey);

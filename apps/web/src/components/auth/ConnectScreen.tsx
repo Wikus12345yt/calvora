@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Lock, Server, ShieldCheck, Loader2 } from 'lucide-react';
 import { ThemeToggle } from '../layout/ThemeToggle';
 import { useConnectMutation } from '../../api/queries';
-import { ApiClientError } from '../../api/client';
+import { errorText } from '../../lib/errors';
 import { detectBrowserTimezone, getTimezoneOptions } from '../../lib/datetime';
 
 export function ConnectScreen() {
@@ -41,12 +41,7 @@ export function ConnectScreen() {
     });
   };
 
-  const serverError =
-    connectMutation.error instanceof ApiClientError
-      ? connectMutation.error.message
-      : connectMutation.error instanceof Error
-        ? connectMutation.error.message
-        : null;
+  const serverError = connectMutation.error && errorText(connectMutation.error);
 
   const displayedError = clientError ?? serverError;
 
@@ -174,7 +169,7 @@ export function ConnectScreen() {
                   {t('Discovering calendars and syncing...')}
                 </>
               ) : (
-                'Connect CalDAV Account'
+                t('Connect CalDAV Account')
               )}
             </button>
           </form>

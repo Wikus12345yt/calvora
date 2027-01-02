@@ -24,6 +24,62 @@ export const pl = {
     'Konflikt rozwiązany: przywrócono wersję z serwera.',
   'Dismiss notification': 'Zamknij powiadomienie',
   'Sync failed: {error}': 'Synchronizacja nie powiodła się: {error}',
+  'Undo': 'Cofnij',
+  'Dismiss undo': 'Zamknij cofanie',
+  'Deleted "{name}".': 'Usunięto „{name}”.',
+  'Restored "{name}".': 'Przywrócono „{name}”.',
+  'Could not undo: {error}': 'Nie udało się cofnąć: {error}',
+  // Errors from the server, mapped in lib/errors.ts. Texts equal to a server message are looked up by it.
+  'This deletion can no longer be undone.': 'Tego usunięcia nie można już cofnąć.',
+  'The item changed on the server after it was deleted. Nothing was restored.':
+    'Element zmienił się na serwerze po usunięciu. Niczego nie przywrócono.',
+  'Could not reach the Calvora server. Check your connection.':
+    'Nie udało się połączyć z serwerem Calvora. Sprawdź połączenie.',
+  'The Calvora server reported an error (HTTP {status}).': 'Serwer Calvora zgłosił błąd (HTTP {status}).',
+  'Your session has expired. Sign in again.': 'Sesja wygasła. Zaloguj się ponownie.',
+  'Invalid CalDAV username or password': 'Nieprawidłowa nazwa użytkownika lub hasło CalDAV',
+  'Too many connection attempts. Try again in {seconds} s.': 'Zbyt wiele prób połączenia. Spróbuj ponownie za {seconds} s.',
+  'The CalDAV server refused access. Check your password and calendar permissions.':
+    'Serwer CalDAV odmówił dostępu. Sprawdź hasło i uprawnienia do kalendarza.',
+  'This CalDAV server is not allowed.': 'Ten serwer CalDAV nie jest dozwolony.',
+  'Use an HTTP(S) CalDAV URL without embedded credentials.': 'Użyj adresu CalDAV HTTP(S) bez danych logowania w treści.',
+  'Failed to reach CalDAV server': 'Nie udało się połączyć z serwerem CalDAV',
+  'Unable to discover CalDAV current-user-principal from server URL':
+    'Pod tym adresem nie znaleziono konta CalDAV. Sprawdź adres serwera.',
+  'Invalid or excessive CalDAV redirects': 'Serwer CalDAV zwrócił nieprawidłowe lub zbyt liczne przekierowania',
+  'CalDAV resource must use the configured server origin': 'Serwer CalDAV wskazał zasób pod innym adresem niż skonfigurowany',
+  'The CalDAV server reported an error (HTTP {status}).': 'Serwer CalDAV zgłosił błąd (HTTP {status}).',
+  'The request was blocked because it came from another address. Check the server configuration.':
+    'Żądanie zablokowano, bo pochodziło z innego adresu. Sprawdź konfigurację serwera.',
+  'The item was changed on the server in the meantime.': 'Element w międzyczasie zmienił się na serwerze.',
+  'The data sent is too large.': 'Wysłane dane są zbyt duże.',
+  'The server could not read the request.': 'Serwer nie mógł odczytać żądania.',
+  'Internal server error': 'Wewnętrzny błąd serwera',
+  'Invalid request payload': 'Nieprawidłowe dane. Sprawdź wpisane wartości.',
+  'Calendar not found': 'Nie znaleziono kalendarza',
+  'Event not found': 'Nie znaleziono wydarzenia',
+  'Todo not found': 'Nie znaleziono zadania',
+  'Conflicting object not found': 'Ten konflikt już nie istnieje',
+  'Object is not in conflict state': 'Ten konflikt został już rozwiązany',
+  'Calendar is read-only': 'Kalendarz jest tylko do odczytu',
+  'This calendar is read-only.': 'Ten kalendarz jest tylko do odczytu.',
+  'Select a different calendar': 'Wybierz inny kalendarz',
+  'The target calendar does not support events': 'Kalendarz docelowy nie obsługuje wydarzeń',
+  'Event end time must be on or after start time': 'Zakończenie nie może być wcześniejsze niż rozpoczęcie',
+  'This recurrence rule is invalid or never occurs.': 'Ta reguła powtarzania jest nieprawidłowa lub nigdy nie wystąpi.',
+  'The CalDAV server denied this calendar change.': 'Serwer CalDAV nie pozwolił na tę zmianę kalendarza.',
+  'Refusing to redirect a calendar write to a different resource':
+    'Serwer próbował przekierować zapis kalendarza, więc go przerwano',
+  'Invalid CalDAV response to calendar rename': 'Nieprawidłowa odpowiedź serwera CalDAV na zmianę nazwy kalendarza',
+  'CalDAV did not confirm the requested calendar': 'Serwer CalDAV nie potwierdził zmiany tego kalendarza',
+  'CalDAV did not confirm the display name change': 'Serwer CalDAV nie potwierdził zmiany nazwy',
+  'The item was deleted on the server, so there is only one version to keep.':
+    'Element usunięto na serwerze, więc jest tylko jedna wersja do zachowania.',
+  'A meeting with participants cannot be duplicated, because the server could send new invitations.':
+    'Nie można zduplikować spotkania z uczestnikami, bo serwer mógłby wysłać nowe zaproszenia.',
+  'The server refused to create a copy': 'Serwer odmówił utworzenia kopii',
+  'The server did not return an ETag, so its version cannot be replaced safely':
+    'Serwer nie zwrócił znacznika ETag, więc nie można bezpiecznie zastąpić jego wersji',
   'Calendars': 'Kalendarze',
   'Tasks': 'Zadania',
   'Close calendars': 'Zamknij kalendarze',
@@ -119,6 +175,99 @@ export const pl = {
     'Importuj tylko zaufane pliki. Wydarzenia mogą zawierać przypomnienia i prywatne notatki.',
   'Import results': 'Wyniki importu',
   'Import preview': 'Podgląd importu',
+  'Import stopped before this item was sent.': 'Import przerwano przed wysłaniem tego elementu.',
+  'The server rejected this create. No overwrite was attempted.': 'Serwer odrzucił ten element. Niczego nie nadpisano.',
+  'The server may have saved this item. Synchronize before retrying.':
+    'Serwer mógł zapisać ten element. Zsynchronizuj dane przed ponowną próbą.',
+  'The selected calendar does not support all items in this file. Select another calendar.':
+    'Wybrany kalendarz nie obsługuje wszystkich elementów z pliku. Wybierz inny.',
+  'This preview has expired or changed. Preview the file again.': 'Podgląd wygasł lub się zmienił. Wczytaj go ponownie.',
+  'Duplicate checking supports calendars with up to 10,000 saved resources.':
+    'Sprawdzanie duplikatów obsługuje kalendarze do 10 000 zapisanych elementów.',
+  'Too many changes since the last sync. Synchronize and preview the file again.':
+    'Zbyt wiele zmian od ostatniej synchronizacji. Zsynchronizuj dane i wczytaj podgląd ponownie.',
+  'The destination is no longer available.': 'Kalendarz docelowy nie jest już dostępny.',
+  'Cannot verify all existing calendar objects. Synchronize before importing.':
+    'Nie udało się sprawdzić wszystkich elementów kalendarza. Zsynchronizuj dane przed importem.',
+  'Unexpected calendar data during duplicate checking.': 'Serwer zwrócił nieoczekiwane dane podczas sprawdzania duplikatów.',
+  'Incomplete duplicate check. Synchronize before importing.':
+    'Nie udało się sprawdzić wszystkich duplikatów. Zsynchronizuj dane przed importem.',
+  'The file repeats the {name} property.': 'Plik zawiera powtórzoną właściwość {name}.',
+  'The file has a missing or invalid {name} value.': 'W pliku brakuje wartości {name} lub jest ona nieprawidłowa.',
+  'Import at most {count} events, series or tasks at once.':
+    'Limit wydarzeń, serii i zadań w jednym imporcie: {count}.',
+  'The iCalendar file contains malformed or unsupported data.': 'Plik iCalendar zawiera uszkodzone lub nieobsługiwane dane.',
+  'The iCalendar file is incomplete.': 'Plik iCalendar jest niekompletny.',
+  'Use a UTF-8 iCalendar file without control characters.': 'Użyj pliku iCalendar w UTF-8 bez znaków sterujących.',
+  'Expected an iCalendar 2.0 file.': 'To nie jest plik iCalendar 2.0.',
+  'Expected one calendar containing events, tasks and timezones.':
+    'Plik musi zawierać jeden kalendarz z wydarzeniami, zadaniami i strefami czasowymi.',
+  'The calendar contains no events or tasks.': 'Kalendarz nie zawiera wydarzeń ani zadań.',
+  'Only events and tasks can be imported.': 'Można importować tylko wydarzenia i zadania.',
+  'Meeting invitations are not supported by this import. No invitations were sent.':
+    'Import nie obsługuje zaproszeń na spotkania. Nie wysłano żadnych zaproszeń.',
+  'Import calendar data, not scheduling requests or cancellations.':
+    'Zaimportuj dane kalendarza, a nie zaproszenia lub odwołania.',
+  'Only display and audio reminders with a trigger are supported.':
+    'Obsługiwane są tylko przypomnienia wizualne i dźwiękowe z określonym czasem.',
+  'Only Gregorian calendar dates are supported.': 'Obsługiwane są tylko daty kalendarza gregoriańskiego.',
+  'The file contains an impossible calendar date or time.': 'Plik zawiera niemożliwą datę lub godzinę.',
+  'Expected an iCalendar date or date-time.': 'Plik zawiera nieprawidłową datę.',
+  'Invalid calendar timestamp.': 'Plik zawiera nieprawidłowy znacznik czasu.',
+  'Invalid or repeated calendar date type.': 'Plik zawiera nieprawidłowy lub powtórzony typ daty.',
+  'The date value does not match its declared iCalendar type.': 'Data w pliku nie pasuje do podanego typu.',
+  'Every event must include DTSTART.': 'Każde wydarzenie musi mieć DTSTART.',
+  'Every event and task must include a valid DTSTAMP.': 'Każde wydarzenie i zadanie musi mieć prawidłowy DTSTAMP.',
+  'Use DTEND for events and DUE for tasks.': 'Użyj DTEND dla wydarzeń i DUE dla zadań.',
+  'Invalid or conflicting event or task duration.': 'Nieprawidłowy lub sprzeczny czas trwania wydarzenia lub zadania.',
+  'End dates must match the start date type and follow the start.':
+    'Zakończenie musi mieć ten sam typ daty co początek i być od niego późniejsze.',
+  'Each UID must have exactly one master event or task.': 'Każdy UID musi mieć dokładnie jedno główne wydarzenie lub zadanie.',
+  'A recurring item requires DTSTART.': 'Powtarzający się element musi mieć DTSTART.',
+  'Recurrence dates must match the DTSTART date type.': 'Daty powtórzeń muszą mieć ten sam typ co DTSTART.',
+  'Invalid or repeated recurrence exception.': 'Nieprawidłowy lub powtórzony wyjątek serii.',
+  'Unsupported recurring override or task exception.': 'Nieobsługiwany wyjątek serii lub zadania.',
+  'Invalid recurrence rule.': 'Nieprawidłowa reguła powtarzania.',
+  'Invalid or repeated recurrence field.': 'Nieprawidłowe lub powtórzone pole reguły powtarzania.',
+  'Recurrence count and interval must be positive integers.':
+    'Liczba i odstęp powtórzeń muszą być dodatnimi liczbami całkowitymi.',
+  'Invalid recurrence week start.': 'Nieprawidłowy początek tygodnia w regule powtarzania.',
+  'Invalid recurrence weekday.': 'Nieprawidłowy dzień tygodnia w regule powtarzania.',
+  'Unsupported recurrence field.': 'Nieobsługiwane pole reguły powtarzania.',
+  'Recurrence field outside its allowed range.': 'Pole reguły powtarzania jest poza dozwolonym zakresem.',
+  'Import supports daily, weekly, monthly and yearly recurrence rules.':
+    'Import obsługuje powtarzanie dzienne, tygodniowe, miesięczne i roczne.',
+  'Use either COUNT or UNTIL in a recurrence rule, not both.': 'W regule powtarzania użyj COUNT albo UNTIL, nie obu naraz.',
+  'Incompatible recurrence fields.': 'Pola reguły powtarzania wykluczają się.',
+  'An iCalendar property is missing its value separator.': 'Właściwość w pliku nie ma separatora wartości.',
+  'Invalid iCalendar property name.': 'Nieprawidłowa nazwa właściwości w pliku.',
+  'Unexpected or excessive iCalendar properties.': 'Plik zawiera nieoczekiwane lub zbyt liczne właściwości.',
+  'The file contains too many nested components.': 'Plik zawiera zbyt wiele zagnieżdżonych komponentów.',
+  'Invalid component boundary.': 'Nieprawidłowa granica komponentu w pliku.',
+  'Mismatched iCalendar component boundaries.': 'Granice komponentów w pliku do siebie nie pasują.',
+  'Invalid timezone offset.': 'Nieprawidłowe przesunięcie strefy czasowej.',
+  'Invalid timezone reference.': 'Nieprawidłowe odwołanie do strefy czasowej.',
+  'TZID cannot be combined with a date-only or UTC value.': 'TZID nie można łączyć z samą datą ani czasem UTC.',
+  'Timezone transitions require a local DTSTART and both UTC offsets.':
+    'Zmiany strefy czasowej wymagają lokalnego DTSTART i obu przesunięć UTC.',
+  'Conflicting definitions of the same timezone.': 'Plik zawiera sprzeczne definicje tej samej strefy czasowej.',
+  'Incomplete timezone definition.': 'Niepełna definicja strefy czasowej.',
+  'A referenced timezone is not defined.': 'W pliku brakuje definicji użytej strefy czasowej.',
+  'Too much repeated timezone data. Split this file into smaller imports.':
+    'Zbyt dużo powtórzonych danych stref czasowych. Podziel plik na mniejsze części.',
+  'A saved calendar resource cannot be exported safely. Synchronize and try again.':
+    'Zapisanego elementu nie można bezpiecznie wyeksportować. Zsynchronizuj dane i spróbuj ponownie.',
+  'This calendar contains incompatible definitions of the same timezone. Export individual events instead.':
+    'Kalendarz zawiera sprzeczne definicje tej samej strefy czasowej. Eksportuj pojedyncze wydarzenia.',
+  'This calendar has no saved events or tasks to export.': 'W tym kalendarzu nie ma zapisanych wydarzeń ani zadań do eksportu.',
+  'Finish pending changes and resolve synchronization conflicts before exporting.':
+    'Przed eksportem dokończ zapisywanie zmian i rozwiąż konflikty synchronizacji.',
+  'Complete a successful synchronization before exporting the full calendar.':
+    'Przed eksportem całego kalendarza wykonaj udaną synchronizację.',
+  'Export exceeds the limit of 16 MiB or 10,000 saved resources. Export individual events instead.':
+    'Eksport przekracza limit 16 MiB lub 10 000 elementów. Eksportuj pojedyncze wydarzenia.',
+  'The server did not return an iCalendar file.': 'Serwer nie zwrócił pliku iCalendar.',
+  'The downloaded calendar file was empty.': 'Pobrany plik kalendarza był pusty.',
   '(Untitled)': '(Bez tytułu)',
   'Event': 'Wydarzenie',
   'Task': 'Zadanie',
@@ -136,8 +285,35 @@ export const pl = {
   'Show notifications for all visible calendars in this browser':
     'Pokazuj w tej przeglądarce powiadomienia ze wszystkich widocznych kalendarzy',
   'Works only while Calvora is open.': 'Działa tylko, gdy Calvora jest otwarta.',
-  'Browser notifications need HTTPS and a supported browser. Reminders are still saved to the calendar.':
-    'Powiadomienia wymagają HTTPS i obsługującej je przeglądarki. Przypomnienia nadal są zapisywane w kalendarzu.',
+  'Browser notifications are unavailable here, so reminders appear only inside Calvora.':
+    'Powiadomienia przeglądarki są tu niedostępne, więc przypomnienia pojawią się tylko w Calvorze.',
+  'At due time': 'W chwili terminu',
+  'Task reminders need a due date.': 'Przypomnienia o zadaniu wymagają terminu.',
+  'Removing the due date also deletes the alarms set relative to it.':
+    'Usunięcie terminu usuwa też liczone od niego alarmy.',
+  'Reminder center': 'Centrum przypomnień',
+  'Reminder center ({count} waiting)': 'Centrum przypomnień (oczekujące: {count})',
+  'Close reminder center': 'Zamknij centrum przypomnień',
+  'Reminder: {title}': 'Przypomnienie: {title}',
+  'Waiting reminders': 'Oczekujące przypomnienia',
+  'Snooze': 'Odłóż',
+  '{minutes} min': '{minutes} min',
+  'Snooze for {minutes} min: {title}': 'Odłóż o {minutes} min: {title}',
+  'Dismiss': 'Zamknij',
+  'Dismiss: {title}': 'Zamknij: {title}',
+  'Snoozed': 'Odłożone',
+  'Returns {time}': 'Wróci: {time}',
+  'Reminders and snoozes work only while Calvora is open.':
+    'Przypomnienia i ich odkładanie działają tylko, gdy Calvora jest otwarta.',
+  'Default reminders': 'Domyślne przypomnienia',
+  'Filled in for new items in this browser. Existing items do not change.':
+    'Wstawiane w nowych pozycjach w tej przeglądarce. Istniejące się nie zmieniają.',
+  'Timed events': 'Wydarzenia z godziną',
+  'All-day events': 'Wydarzenia całodniowe',
+  'Reminder history': 'Historia przypomnień',
+  'Clear history': 'Wyczyść historię',
+  'No past reminders.': 'Brak wcześniejszych przypomnień.',
+  'Reminded {time}': 'Przypomniano: {time}',
   'Untitled event': 'Wydarzenie bez tytułu',
   'This browser cannot show reminder notifications.':
     'Ta przeglądarka nie może wyświetlać powiadomień o przypomnieniach.',
@@ -214,7 +390,31 @@ export const pl = {
   'This event': 'To wydarzenie',
   'Current examples: {dates}': 'Przykładowe obecne terminy: {dates}',
   'Change the recurrence of the entire series?': 'Zmienić powtarzanie całej serii?',
+  'This and following': 'To i następne',
   'Entire series': 'Cała seria',
+  'Use these dates for the selected event and move all following ones to match?':
+    'Użyć tych dat dla wybranego wydarzenia i odpowiednio przesunąć wszystkie następne?',
+  'Change the recurrence of this and all following events?': 'Zmienić powtarzanie tego i wszystkich następnych wydarzeń?',
+  'Delete this event and all following events in the series?': 'Usunąć to wydarzenie i wszystkie następne w serii?',
+  'Delete this and following': 'Usuń to i następne',
+  'This series has unsynchronized changes or a conflict. Resolve it first.':
+    'Ta seria ma niezsynchronizowane zmiany lub konflikt. Najpierw go rozwiąż.',
+  'A meeting with participants cannot be split, because the server could send cancellations or new invitations.':
+    'Nie można podzielić serii spotkań z uczestnikami, bo serwer mógłby wysłać odwołania lub nowe zaproszenia.',
+  'This series cannot be split safely here. Change a single event or the entire series.':
+    'Tej serii nie można bezpiecznie podzielić w tym miejscu. Zmień pojedyncze wydarzenie albo całą serię.',
+  'The new dates do not match the recurrence rule. Change the rule as well.':
+    'Nowe daty nie pasują do reguły powtarzania. Zmień także regułę.',
+  'This event is no longer part of the series. Synchronize and try again.':
+    'To wydarzenie nie należy już do serii. Zsynchronizuj i spróbuj ponownie.',
+  'The series changed on the server. Nothing was saved. Synchronize and try again.':
+    'Seria zmieniła się na serwerze. Niczego nie zapisano. Zsynchronizuj i spróbuj ponownie.',
+  'The server did not accept the change. The series was left as it was.':
+    'Serwer nie przyjął zmiany. Seria pozostała bez zmian.',
+  'The new series could not be confirmed. The original series was not changed, but a copy may also exist.':
+    'Nie udało się potwierdzić nowej serii. Pierwotna seria nie została zmieniona, ale może też istnieć kopia.',
+  'The new series was created, but shortening the original could not be confirmed. Events may appear twice. Check both series before trying again.':
+    'Nowa seria powstała, ale nie udało się potwierdzić skrócenia pierwotnej. Wydarzenia mogą być widoczne podwójnie. Przed ponowną próbą sprawdź obie serie.',
   'Delete the entire series, including all occurrences?': 'Usunąć całą serię wraz ze wszystkimi wystąpieniami?',
   'Use these dates as the new start and end of the first event in the series?': 'Użyć tych dat jako nowego początku i końca pierwszego wydarzenia w serii?',
   'Calendar': 'Kalendarz',
@@ -269,6 +469,9 @@ export const pl = {
   'Duplicate event': 'Duplikuj wydarzenie',
   'Duplicate occurrence': 'Duplikuj wystąpienie',
   'Duplicate series': 'Duplikuj serię',
+  'Copy event': 'Kopiuj wydarzenie',
+  'Copy occurrence': 'Kopiuj wystąpienie',
+  'Copied "{event}". Press Ctrl/⌘ V to paste it on a day.': 'Skopiowano „{event}”. Naciśnij Ctrl/⌘ V, aby wkleić w wybranym dniu.',
   'Move to another calendar': 'Przenieś do innego kalendarza',
   'Select a calendar': 'Wybierz kalendarz',
   'Move': 'Przenieś',
@@ -339,6 +542,9 @@ export const pl = {
   'Due {date}': 'Termin: {date}',
   'Due date': 'Data terminu',
   'Due time': 'Godzina terminu',
+  'Deadline of the new task': 'Termin nowego zadania',
+  'Deadline hour of the new task': 'Godzina terminu nowego zadania',
+  'Reminders of the new task': 'Przypomnienia nowego zadania',
   'Schedule on calendar (time-block)': 'Zaplanuj w kalendarzu',
   'Time-block': 'Zaplanuj',
   'Edit task': 'Edytuj zadanie',
@@ -350,6 +556,20 @@ export const pl = {
   'Toggle {name}': 'Pokaż lub ukryj {name}',
   'Rename {name}': 'Zmień nazwę {name}',
   'Read-only calendar': 'Kalendarz tylko do odczytu',
+  'Read-only': 'Tylko do odczytu',
+  'Events only': 'Tylko wydarzenia',
+  'Tasks only': 'Tylko zadania',
+  'Your account on the CalDAV server can only read this calendar, so its events and tasks cannot be changed here.':
+    'Twoje konto na serwerze CalDAV może tylko odczytywać ten kalendarz, więc nie można tu zmieniać jego wydarzeń ani zadań.',
+  'Group': 'Grupa',
+  'No group': 'Bez grupy',
+  'New group': 'Nowa grupa',
+  'Group name': 'Nazwa grupy',
+  'Other calendars': 'Pozostałe kalendarze',
+  'No calendars in this group.': 'Brak kalendarzy w tej grupie.',
+  'Show or hide group {name}': 'Pokaż lub ukryj grupę {name}',
+  'Rename group {name}': 'Zmień nazwę grupy {name}',
+  'Remove group {name}, keep its calendars': 'Usuń grupę {name}, zachowaj jej kalendarze',
   'Change color': 'Zmień kolor',
   'Calendar options': 'Opcje kalendarza',
   'Options for {name}': 'Opcje kalendarza {name}',
@@ -374,6 +594,12 @@ export const pl = {
   'Time format': 'Format czasu',
   '24-hour': '24-godzinny',
   '12-hour': '12-godzinny',
+  'Install app': 'Zainstaluj aplikację',
+  'Install Calvora': 'Zainstaluj Calvorę',
+  'Hide install suggestion': 'Ukryj propozycję instalacji',
+  'In Safari, tap Share, then Add to Home Screen.': 'W Safari stuknij Udostępnij, a potem Do ekranu początkowego.',
+  'There is no offline mode: the app needs a connection to your Calvora server.':
+    'Nie ma trybu offline: aplikacja wymaga połączenia z serwerem Calvora.',
   'Shortcuts': 'Skróty',
   'Day / Week': 'Dzień / tydzień',
   'Close search': 'Zamknij wyszukiwanie',

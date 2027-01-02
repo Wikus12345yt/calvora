@@ -1,6 +1,6 @@
 import ICAL from 'ical.js';
 import type { EventStatus, RecurrenceEditScope, TodoStatus } from '@calvora/shared';
-import { setReminders } from './alarms.js';
+import { removeDanglingAlarms, setReminders } from './alarms.js';
 import { assertUsableRule, getDurationMs } from './recurrence.js';
 import { ValidationError } from '../services/errors.js';
 import {
@@ -58,6 +58,7 @@ export interface CreateTodoIcsInput {
   dueIsAllDay?: boolean;
   estimatedMinutes?: number;
   categories?: string[];
+  reminderMinutes?: number[];
   nowMs?: number;
 }
 
@@ -71,6 +72,7 @@ export interface MutateTodoIcsPatch {
   dueIsAllDay?: boolean;
   estimatedMinutes?: number;
   categories?: string[];
+  reminderMinutes?: number[];
   nowMs?: number;
 }
 
@@ -86,7 +88,7 @@ function setOptionalTextProp(
   }
 }
 
-function bumpAuditMetadata(comp: ICAL.Component, nowMs: number): void {
+export function bumpAuditMetadata(comp: ICAL.Component, nowMs: number): void {
   const now = createUtcNowIcalTime(nowMs);
   comp.updatePropertyWithValue('dtstamp', now);
   comp.updatePropertyWithValue('last-modified', now);
@@ -432,6 +434,15 @@ export function excludeOccurrenceIcs(
   return vcal.toString();
 }
 
+/** Call after DUE is set: task reminders count from it. */
+function setTodoReminders(vtodo: ICAL.Component, minutes: number[] | undefined): void {
+  if (minutes === undefined) return;
+  if (minutes.length > 0 && !vtodo.getFirstProperty('due')) {
+    throw new ValidationError('Task reminders need a due date.');
+  }
+  setReminders(vtodo, minutes);
+}
+
 export function createTodoIcs(input: CreateTodoIcsInput): string {
   const nowMs = input.nowMs ?? Date.now();
   const now = createUtcNowIcalTime(nowMs);
@@ -470,6 +481,7 @@ export function createTodoIcs(input: CreateTodoIcsInput): string {
     catProp.setValues(input.categories);
     vtodo.addProperty(catProp);
   }
+  setTodoReminders(vtodo, input.reminderMinutes);
 
   vcal.addSubcomponent(vtodo);
   return vcal.toString();
@@ -518,6 +530,10 @@ export function mutateTodoIcs(rawIcs: string, patch: MutateTodoIcsPatch): string
     if (patch.due !== null) {
       const dueUtcMs = parseIsoToUtcMs(patch.due, 'UTC');
       setIcalDateProperty(vtodo, 'due', dueUtcMs, { isAllDay: patch.dueIsAllDay ?? false, timezone: 'UTC' });
+      // RFC 5545 forbids DURATION next to DUE.
+      vtodo.removeAllProperties('duration');
+    } else {
+      removeDanglingAlarms(vtodo);
     }
   }
   if (patch.estimatedMinutes !== undefined) {
@@ -531,6 +547,7 @@ export function mutateTodoIcs(rawIcs: string, patch: MutateTodoIcsPatch): string
       vtodo.addProperty(catProp);
     }
   }
+  setTodoReminders(vtodo, patch.reminderMinutes);
 
   bumpAuditMetadata(vtodo, nowMs);
   return vcal.toString();

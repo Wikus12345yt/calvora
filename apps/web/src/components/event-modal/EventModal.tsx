@@ -10,11 +10,15 @@ import type {
   RecurrencePreviewQuery,
   UpdateEventRequest,
 } from '@calvora/shared';
-import { Calendar as CalendarIcon, Copy, Loader2, MapPin, Trash2, X } from 'lucide-react';
+import { Calendar as CalendarIcon, ClipboardCopy, Copy, Loader2, MapPin, Trash2, X } from 'lucide-react';
 import { IcsExportButton } from '../layout/IcsExportButton';
 import { MoveEventFields } from './MoveEventFields';
 import { RecurrenceFields } from './RecurrenceFields';
 import { ReminderFields } from './ReminderFields';
+import { calendarLabel } from '../../lib/calendars';
+import { reminderDefaults } from '../../lib/reminder-defaults';
+import type { MessageKey } from '../../lib/messages';
+import { copyDraft } from '../../lib/event-copy';
 import { changedReminders } from '../../lib/reminders';
 import type { ReminderNotifications } from '../../hooks/useReminderNotifications';
 import {
@@ -29,9 +33,11 @@ import {
 import {
   buildRruleFromFormState,
   changedRrule,
+  changeRuleCount,
   NO_RECURRENCE,
   parseRruleToFormState,
   recurrenceError,
+  remainingRule,
   ruleStartDateKey,
   type RecurrenceFormState,
   type RuleContext,
@@ -76,6 +82,7 @@ interface EventModalProps {
     recurrenceId: string | null;
   }) => void;
   onDuplicate: (draft: EventModalDraft) => void;
+  onCopy: (event: EventOccurrenceDto) => void;
   onMove: (uid: string, input: MoveEventRequest) => void;
 }
 
@@ -85,14 +92,27 @@ function utcMsToDateKey(utcMs: number, tz: string): string {
 }
 
 /** The first event of a series decides how its rule is read, not the selected occurrence. */
-function savedRuleContext(event: EventOccurrenceDto, displayTimezone: string): RuleContext {
+function savedRuleContext(
+  event: EventOccurrenceDto, displayTimezone: string, scope: RecurrenceEditScope = 'all',
+): RuleContext {
   const { isAllDay, timezone, startUtcMs } = event.series ?? event;
   return {
     isAllDay,
-    startUtcMs,
+    startUtcMs: scope === 'following' && event.recurrenceId ? Date.parse(event.recurrenceId) : startUtcMs,
     timezone: timezone === null || isValidTimezone(timezone) ? timezone : displayTimezone,
   };
 }
+
+/** The rule for the events a change applies to. */
+function savedRule(event: EventOccurrenceDto, scope: RecurrenceEditScope): string | null {
+  return event.rrule && scope === 'following' ? remainingRule(event.rrule, event.series?.remainingCount) : event.rrule;
+}
+
+const SCOPES: Array<{ value: RecurrenceEditScope; label: MessageKey }> = [
+  { value: 'this', label: 'This event' },
+  { value: 'following', label: 'This and following' },
+  { value: 'all', label: 'Entire series' },
+];
 
 export function EventModal({
   isOpen,
@@ -111,8 +131,10 @@ export function EventModal({
   onUpdate,
   onDelete,
   onDuplicate,
+  onCopy,
   onMove,
 }: EventModalProps) {
+  const { accountId } = notifications;
   const writableCalendars = calendars.filter((c) => c.supportsVevent && !c.readOnly);
   const defaultCalendarId = writableCalendars[0]?.id;
   const existingCalendar = initialEvent
@@ -132,15 +154,19 @@ export function EventModal({
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<EventStatus>('CONFIRMED');
   const [reminders, setReminders] = useState<number[]>([]);
+  // Default reminders follow the all-day switch until they are edited.
+  const [usesDefaultReminders, setUsesDefaultReminders] = useState(false);
   const [recurrence, setRecurrence] = useState<RecurrenceFormState>(NO_RECURRENCE);
   const [scope, setScope] = useState<RecurrenceEditScope>('all');
   const [validationError, setValidationError] = useState<string | null>(null);
   // Null means the fields were just reset and the next render holds the clean values.
   const [baseline, setBaseline] = useState<string | null>('');
   const [initialCalendarId, setInitialCalendarId] = useState('');
+  const isRuleUnchanged = mode === 'edit' && initialEvent !== null && JSON.stringify(recurrence) ===
+    JSON.stringify(parseRruleToFormState(savedRule(initialEvent, scope), savedRuleContext(initialEvent, timezone, scope)));
   const formValues = JSON.stringify([
     summary, isAllDay, startDateTime, endDateTime, startDate, endDate,
-    location, description, status, reminders, recurrence,
+    location, description, status, reminders, isRuleUnchanged || recurrence,
   ]);
   const isDirty = isOpen && !isReadOnly && baseline !== null &&
     (formValues !== baseline || calendarId !== initialCalendarId);
@@ -173,6 +199,7 @@ export function EventModal({
       setStatus(s === 'TENTATIVE' || s === 'CANCELLED' ? s : 'CONFIRMED');
       setRecurrence(parseRruleToFormState(initialEvent.rrule, savedRuleContext(initialEvent, timezone)));
       setReminders(initialEvent.reminderMinutes);
+      setUsesDefaultReminders(false);
       return;
     }
 
@@ -182,7 +209,9 @@ export function EventModal({
     setDescription(initialDraft?.description ?? '');
     setLocation(initialDraft?.location ?? '');
     setStatus('CONFIRMED');
-    setReminders(initialDraft?.reminderMinutes ?? []);
+    setReminders(initialDraft?.reminderMinutes ??
+      reminderDefaults.get(accountId)[initialDraft?.isAllDay ? 'allDay' : 'timed']);
+    setUsesDefaultReminders(!initialDraft?.reminderMinutes);
 
     const nowMs = Date.now();
     const startMs = initialDraft ? Date.parse(initialDraft.startIso) : nowMs;
@@ -202,7 +231,7 @@ export function EventModal({
       timezone: initialDraft?.timezone ?? timezone,
       startUtcMs: draftAllDay ? Date.parse(dateKeyToStartOfDayIso(startDk, 'UTC')) : startMs,
     }));
-  }, [isOpen, mode, initialEvent, initialDraft, timezone]);
+  }, [isOpen, mode, initialEvent, initialDraft, timezone, accountId]);
 
   // Calendar metadata changes on every sync. Only initialize an empty selection;
   // never clear a draft or silently move it if its calendar stops being writable.
@@ -241,9 +270,17 @@ export function EventModal({
 
   if (!isOpen) return null;
 
+  const changeScope = (next: RecurrenceEditScope) => {
+    if (initialEvent) {
+      setRecurrence(changeRuleCount(recurrence, savedRule(initialEvent, scope) ?? '', savedRule(initialEvent, next) ?? ''));
+    }
+    setScope(next);
+  };
+
   const confirmSeries = (question: string) => {
     if (!initialEvent) return false;
-    const visible = occurrences.filter(event => event.objectId === initialEvent.objectId)
+    const visible = occurrences.filter(event => event.objectId === initialEvent.objectId &&
+        (scope !== 'following' || (event.recurrenceId ?? '') >= (initialEvent.recurrenceId ?? '')))
       .sort((a, b) => a.startUtcMs - b.startUtcMs);
     const dates = (visible.length ? visible : [initialEvent]).slice(0, 5).map(event =>
       event.isAllDay ? new Date(event.startUtcMs).toISOString().slice(0, 10)
@@ -268,7 +305,7 @@ export function EventModal({
       endDateTime !== formatDateTimeInputValue(initialEvent.endUtcMs, timezone));
 
   const savedTimezone = mode === 'create' ? initialDraft?.timezone ?? timezone : timezone;
-  const savedContext = initialEvent && savedRuleContext(initialEvent, timezone);
+  const savedContext = initialEvent && savedRuleContext(initialEvent, timezone, scope);
   const ruleContext: RuleContext = timeChanged || !savedContext
     ? { isAllDay, timezone: savedTimezone, startUtcMs: hasTimes ? Date.parse(startIso) : Date.now() }
     : savedContext;
@@ -279,6 +316,7 @@ export function EventModal({
   const preview: RecurrencePreviewQuery | null = previewRule === null ? null : {
     rrule: previewRule,
     ...(initialEvent ? { calendarId: initialEvent.calendarId, uid: initialEvent.uid } : {}),
+    ...(scope === 'following' && initialEvent?.recurrenceId ? { recurrenceId: initialEvent.recurrenceId } : {}),
     ...(timeChanged ? {
       start: startIso, end: endIso, isAllDay: isAllDay ? 'true' : 'false', timezone: savedTimezone,
     } : {}),
@@ -308,7 +346,7 @@ export function EventModal({
     }
 
     const newRule = savedContext
-      ? changedRrule(recurrence, initialEvent.rrule, savedContext, ruleContext)
+      ? changedRrule(recurrence, savedRule(initialEvent, scope), savedContext, ruleContext)
       : buildRruleFromFormState(recurrence, ruleContext);
     const ruleError = newRule === undefined || (mode === 'edit' && scope === 'this')
       ? null : recurrenceError(recurrence, ruleStartDate);
@@ -336,11 +374,19 @@ export function EventModal({
     }
 
     if (initialEvent) {
-      if (initialEvent.isRecurring && scope === 'all' && (timeChanged || newRule !== undefined)) {
+      // Without a change there is no reason to split the series.
+      if (scope === 'following' && !isDirty) {
+        onClose();
+        return;
+      }
+      if (initialEvent.isRecurring && scope !== 'this' && (timeChanged || newRule !== undefined)) {
+        const following = scope === 'following';
         const question = timeChanged
-          ? t('Use these dates as the new start and end of the first event in the series?') +
+          ? (following ? t('Use these dates for the selected event and move all following ones to match?')
+            : t('Use these dates as the new start and end of the first event in the series?')) +
             '\n' + (isAllDay ? startDate + ' – ' + endDate : startDateTime + ' – ' + endDateTime)
-          : t('Change the recurrence of the entire series?');
+          : following ? t('Change the recurrence of this and all following events?')
+            : t('Change the recurrence of the entire series?');
         if (!confirmSeries(question)) return;
       }
       onUpdate(initialEvent.uid, {
@@ -363,8 +409,9 @@ export function EventModal({
 
   const handleDeleteClick = () => {
     if (!initialEvent) return;
-    if (initialEvent.isRecurring && scope === 'all' &&
-        !confirmSeries(t('Delete the entire series, including all occurrences?'))) return;
+    if (initialEvent.isRecurring && scope !== 'this' && !confirmSeries(scope === 'following'
+      ? t('Delete this event and all following events in the series?')
+      : t('Delete the entire series, including all occurrences?'))) return;
     onDelete({
       uid: initialEvent.uid,
       calendarId: initialEvent.calendarId,
@@ -380,21 +427,12 @@ export function EventModal({
     if (!initialEvent || (isDirty && !window.confirm(t('Discard unsaved changes?')))) return;
     const wholeSeries = initialEvent.isRecurring && scope === 'all';
     const event = wholeSeries ? { ...initialEvent, ...initialEvent.series } : initialEvent;
-    // Drafts hold all-day dates as local midnights, like a day selected in the grid.
-    const toIso = (ms: number) => event.isAllDay
-      ? dateKeyToStartOfDayIso(utcMsToDateKey(ms, 'UTC'), timezone) : new Date(ms).toISOString();
-    onDuplicate({
-      startIso: toIso(event.startUtcMs),
-      endIso: toIso(event.endUtcMs),
-      isAllDay: event.isAllDay,
-      summary: event.summary,
-      description: event.description ?? '',
-      location: event.location ?? '',
-      reminderMinutes: event.reminderMinutes,
-      rrule: wholeSeries ? event.rrule : null,
-      timezone: event.timezone && isValidTimezone(event.timezone) ? event.timezone : undefined,
-      calendarId: writableCalendars.find((c) => c.id === event.calendarId)?.id,
-    });
+    onDuplicate(copyDraft(event, timezone, calendars, wholeSeries ? event.rrule : null));
+  };
+
+  const handleCopy = () => {
+    if (!initialEvent || (isDirty && !window.confirm(t('Discard unsaved changes?')))) return;
+    onCopy(initialEvent);
   };
 
   const handleMove = (target: CalendarDto) => {
@@ -459,31 +497,22 @@ export function EventModal({
           </div>
 
           {mode === 'edit' && initialEvent?.isRecurring && !isReadOnly && (
-            <div className='rounded-lg bg-slate-50 border border-slate-200 p-2.5 flex items-center justify-between gap-2 text-xs'>
+            <div className='rounded-lg bg-slate-50 border border-slate-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs'>
               <span className='font-medium text-slate-700'>{t('Apply changes to:')}</span>
-              <div className='inline-flex rounded-md border border-slate-200 bg-white p-0.5'>
-                <button
-                  type='button'
-                  onClick={() => setScope('this')}
-                  className={
-                    scope === 'this'
-                      ? 'px-2.5 py-1 rounded text-xs font-medium bg-brand-600 text-white'
-                      : 'px-2.5 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900'
-                  }
-                >
-                  {t('This event')}
-                </button>
-                <button
-                  type='button'
-                  onClick={() => setScope('all')}
-                  className={
-                    scope === 'all'
-                      ? 'px-2.5 py-1 rounded text-xs font-medium bg-brand-600 text-white'
-                      : 'px-2.5 py-1 rounded text-xs font-medium text-slate-600 hover:text-slate-900'
-                  }
-                >
-                  {t('Entire series')}
-                </button>
+              <div role='group' aria-label={t('Apply changes to:')}
+                className='grid w-full grid-cols-3 rounded-md border border-slate-200 bg-white p-0.5 sm:w-auto'>
+                {SCOPES.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type='button'
+                    aria-pressed={scope === value}
+                    onClick={() => changeScope(value)}
+                    className={'min-w-0 px-1.5 sm:px-2.5 py-1 rounded text-xs font-medium ' +
+                      (scope === value ? 'bg-brand-600 text-white' : 'text-slate-600 hover:text-slate-900')}
+                  >
+                    {t(label)}
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -506,10 +535,11 @@ export function EventModal({
                 {unavailable && <option value='' disabled>{t('Select a writable calendar')}</option>}
                 {(mode === 'create' ? writableCalendars : calendars).map((cal) => (
                   <option key={cal.id} value={cal.id}>
-                    {cal.displayName}
+                    {calendarLabel(cal)}
                   </option>
                 ))}
               </select>
+              {existingCalendar?.readOnly && <p className='mt-1 text-xs text-slate-600'>{t('Your account on the CalDAV server can only read this calendar, so its events and tasks cannot be changed here.')}</p>}
             </div>
 
             <div>
@@ -533,7 +563,10 @@ export function EventModal({
                 type='checkbox'
                 disabled={isReadOnly}
                 checked={isAllDay}
-                onChange={(e) => setIsAllDay(e.target.checked)}
+                onChange={(e) => {
+                  setIsAllDay(e.target.checked);
+                  if (usesDefaultReminders) setReminders(reminderDefaults.get(accountId)[e.target.checked ? 'allDay' : 'timed']);
+                }}
                 className='rounded border-slate-300 text-brand-600 focus:ring-brand-500'
               />
               {t('All-day event')}
@@ -639,7 +672,10 @@ export function EventModal({
             value={reminders}
             otherAlarms={mode === 'edit' ? initialEvent?.otherAlarms ?? 0 : 0}
             disabled={isReadOnly}
-            onChange={setReminders}
+            onChange={(value) => {
+              setReminders(value);
+              setUsesDefaultReminders(false);
+            }}
             notifications={notifications}
           />
 
@@ -674,7 +710,18 @@ export function EventModal({
                 >
                   <Copy className='w-3.5 h-3.5' />
                   {!initialEvent.isRecurring ? t('Duplicate event')
-                    : scope === 'this' ? t('Duplicate occurrence') : t('Duplicate series')}
+                    : scope === 'all' ? t('Duplicate series') : t('Duplicate occurrence')}
+                </button>
+              )}
+              {mode === 'edit' && initialEvent && writableCalendars.length > 0 && (
+                <button
+                  type='button'
+                  onClick={handleCopy}
+                  disabled={isDeleting || isSaving}
+                  className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50'
+                >
+                  <ClipboardCopy className='w-3.5 h-3.5' />
+                  {initialEvent.isRecurring ? t('Copy occurrence') : t('Copy event')}
                 </button>
               )}
               {mode === 'edit' && !isReadOnly && (
@@ -691,7 +738,9 @@ export function EventModal({
                   )}
                   {initialEvent?.isRecurring && scope === 'this'
                     ? t('Delete occurrence')
-                    : t('Delete')}
+                    : initialEvent?.isRecurring && scope === 'following'
+                      ? t('Delete this and following')
+                      : t('Delete')}
                 </button>
               )}
             </div>

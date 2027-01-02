@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Download, Loader2 } from 'lucide-react';
 import { ApiClientError, calendarsApi } from '../../api/client';
 import { queryKeys } from '../../api/queries';
+import { errorText } from '../../lib/errors';
 
 type ExportTarget =
   | { kind: 'calendar'; calendarId: string; displayName: string }
@@ -57,7 +58,7 @@ export function IcsExportButton({ target, disabled }: IcsExportButtonProps) {
       if (err instanceof ApiClientError && err.status === 401) {
         void client.invalidateQueries({ queryKey: queryKeys.session });
       }
-      setError(err instanceof ApiClientError ? err.message : t('Download failed. Please try again.'));
+      setError(err instanceof ApiClientError ? errorText(err) : t('Download failed. Please try again.'));
     } finally {
       if (active.current === controller) {
         active.current = null;

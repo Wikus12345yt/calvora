@@ -951,6 +951,26 @@ describe('CalDAV Sync Engine, ETag 412 Conflict Handling & REST API', () => {
     expect(cachedAfterRemote?.rawIcs).toContain('Remote Wins Summary');
   });
 
+  it('saves task reminders and drops them with the due date', async () => {
+    const mock = new InMemoryCaldavServer();
+    const { app } = setupTestApp(mock);
+    const { cookie, body } = await connectAndGetCookie(app);
+    const calendarId = body.calendars[0]!.id;
+    const send = async (method: string, path: string, data: object) => {
+      const response = await app.request(`/api/todos${path}`, {
+        method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ calendarId, ...data }),
+      });
+      return { status: response.status, todo: ((await response.json()) as { todo: { uid: string } }).todo };
+    };
+    expect((await send('POST', '', { summary: 'Task', reminderMinutes: [15] })).status).toBe(400);
+    const { todo } = await send('POST', '', { summary: 'Task', due: '2026-07-02T13:00:00Z', reminderMinutes: [15] });
+    expect(todo).toMatchObject({ reminderMinutes: [15], otherAlarms: 0 });
+    expect((await send('PATCH', `/${todo.uid}`, { reminderMinutes: [0, 60] })).todo).toMatchObject({ reminderMinutes: [0, 60] });
+    expect((await send('PATCH', `/${todo.uid}`, { summary: 'Renamed' })).todo).toMatchObject({ reminderMinutes: [0, 60] });
+    expect((await send('PATCH', `/${todo.uid}`, { due: null })).todo).toMatchObject({ due: null, reminderMinutes: [], otherAlarms: 0 });
+    expect([...mock.objects.values()].some(({ rawIcs }) => rawIcs.includes('VALARM'))).toBe(false);
+  });
+
   it('creates VTODO tasks and supports time-blocking onto the calendar grid', async () => {
     const mock = new InMemoryCaldavServer();
     const { app } = setupTestApp(mock);

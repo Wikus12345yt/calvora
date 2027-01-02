@@ -161,6 +161,7 @@ export function TimeGridView({
                 {dayColumns.map((col) => (
                   <div
                     key={col.dateKey}
+                    data-day={col.dateKey}
                     onClick={() => handleAllDayClick(col.dateKey)}
                     className='border-r border-slate-100 last:border-r-0 p-1 space-y-1 min-h-[28px] cursor-pointer hover:bg-slate-100/50'
                   >
@@ -171,6 +172,7 @@ export function TimeGridView({
                         <button
                           key={ev.id}
                           type='button'
+                          data-event-id={ev.id}
                           onClick={(e) => {
                             e.stopPropagation();
                             onSelectEvent(ev);

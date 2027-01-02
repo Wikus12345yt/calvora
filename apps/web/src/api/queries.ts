@@ -27,9 +27,11 @@ import {
   eventsApi,
   syncApi,
   todosApi,
+  undoDelete,
   type AuthSessionPayload,
   type EventsListPayload,
 } from './client';
+import { reminderHistory } from '../lib/reminder-history';
 
 export const queryKeys = {
   session: ['session'] as const,
@@ -96,6 +98,8 @@ export function useLogoutMutation() {
     mutationFn: () => authApi.logout(),
     onSuccess: async () => {
       await qc.cancelQueries({ queryKey: queryKeys.session });
+      const accountId = qc.getQueryData<AuthSessionPayload | null>(queryKeys.session)?.account.id;
+      if (accountId) reminderHistory.clear(accountId);
       clearWorkspace(qc);
       qc.setQueryData<AuthSessionPayload | null>(queryKeys.session, null);
     },
@@ -327,6 +331,11 @@ export function useCreateEventMutation() {
   });
 }
 
+/** Identifiers of one series share a format that sorts by time. */
+function isFollowing(occ: EventOccurrenceDto, recurrenceId: string | null | undefined): boolean {
+  return Boolean(occ.recurrenceId && recurrenceId && occ.recurrenceId >= recurrenceId);
+}
+
 export function useUpdateEventMutation() {
   const qc = useQueryClient();
   return useMutation({
@@ -349,8 +358,12 @@ export function useUpdateEventMutation() {
             ) {
               return occ;
             }
-            const nextStart = payload.start ?? occ.start;
-            const nextEnd = payload.end ?? occ.end;
+            const following = payload.scope === 'following';
+            if (following && !isFollowing(occ, payload.recurrenceId)) return occ;
+            // The new dates are those of the selected occurrence; the server moves the later ones.
+            const moves = !following || occ.recurrenceId === payload.recurrenceId;
+            const nextStart = (moves && payload.start) || occ.start;
+            const nextEnd = (moves && payload.end) || occ.end;
             return {
               ...occ,
               summary: payload.summary ?? occ.summary,
@@ -359,7 +372,7 @@ export function useUpdateEventMutation() {
               location: payload.location !== undefined ? payload.location : occ.location,
               status: payload.status !== undefined ? payload.status : occ.status,
               reminderMinutes: payload.reminderMinutes ?? occ.reminderMinutes,
-              isAllDay: payload.isAllDay ?? occ.isAllDay,
+              isAllDay: (moves ? payload.isAllDay : undefined) ?? occ.isAllDay,
               timezone: payload.timezone ?? occ.timezone,
               rrule: payload.rrule !== undefined ? payload.rrule : occ.rrule,
               isRecurring:
@@ -411,6 +424,7 @@ export function useDeleteEventMutation() {
             if (query.scope === 'this' && query.recurrenceId) {
               return occ.recurrenceId !== query.recurrenceId;
             }
+            if (query.scope === 'following') return !isFollowing(occ, query.recurrenceId);
             return false;
           }),
         });
@@ -495,6 +509,8 @@ export function useCreateTodoMutation() {
           completedAtUtc: null,
           estimatedMinutes: payload.estimatedMinutes ?? 30,
           categories: payload.categories ?? [],
+          reminderMinutes: payload.reminderMinutes ?? [],
+          otherAlarms: 0,
         };
         qc.setQueryData<{ todos: TodoDto[] }>(queryKeys.todos('all'), {
           todos: [optimisticTodo, ...prev.todos],
@@ -547,6 +563,7 @@ export function useUpdateTodoMutation() {
               completedAtUtc: nextStatus === 'COMPLETED' ? Date.now() : null,
               estimatedMinutes: payload.estimatedMinutes ?? t.estimatedMinutes,
               categories: payload.categories ?? t.categories,
+              reminderMinutes: nextDue ? payload.reminderMinutes ?? t.reminderMinutes : [],
               syncStatus: 'pending_update',
             };
           }),
@@ -595,6 +612,26 @@ export function useDeleteTodoMutation() {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.todosAll });
       void qc.invalidateQueries({ queryKey: queryKeys.conflicts });
+    },
+  });
+}
+
+// Never optimistic: the item returns only after the server confirms it.
+export function useUndoDeleteMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    retry: false,
+    networkMode: 'always',
+    mutationFn: (token: string) => undoDelete(token),
+    onError: (err) => {
+      if (err instanceof ApiClientError && err.code === 'UNAUTHORIZED') {
+        void qc.invalidateQueries({ queryKey: queryKeys.session });
+      }
+    },
+    onSettled: () => {
+      for (const queryKey of [queryKeys.eventsAll, queryKeys.todosAll, queryKeys.conflicts, queryKeys.searchAll]) {
+        void qc.invalidateQueries({ queryKey });
+      }
     },
   });
 }

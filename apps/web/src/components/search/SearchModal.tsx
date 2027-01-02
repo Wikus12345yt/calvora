@@ -5,6 +5,7 @@ import type { CalendarDto, SearchParams, SearchResult } from '@calvora/shared';
 import { CalendarDays, CheckSquare, Search, X } from 'lucide-react';
 import { searchCalendar } from '../../api/client';
 import { queryKeys } from '../../api/queries';
+import { calendarLabel } from '../../lib/calendars';
 import { formatTimeInTimezone, getTodayDateKey, type TimeFormat } from '../../lib/datetime';
 import { useDisplayPreferences } from '../../lib/preferences';
 import { parseSearchInput, type SearchFilters } from '../../lib/search';
@@ -61,8 +62,7 @@ export function SearchModal({ sessionId, calendars, timezone, onClose, onSelect 
     queryKey: [...queryKeys.search(sessionId), params],
     queryFn: ({ pageParam, signal }) => searchCalendar({ ...params, offset: pageParam }, signal),
     initialPageParam: 0,
-    getNextPageParam: (last, pages) => last.hasMore
-      ? pages.reduce((count, page) => count + page.results.length, 0) : undefined,
+    getNextPageParam: (last) => last.nextOffset,
     enabled: ready,
     gcTime: 0,
     retry: false,
@@ -137,7 +137,7 @@ export function SearchModal({ sessionId, calendars, timezone, onClose, onSelect 
                 {typed.calendarIds?.includes(',') && <option value={typed.calendarIds}>
                   {calendars.filter(c => typed.calendarIds!.split(',').includes(c.id)).map(c => c.displayName).join(', ')}
                 </option>}
-                {calendars.map(c => <option key={c.id} value={c.id}>{c.displayName}</option>)}
+                {calendars.map(c => <option key={c.id} value={c.id}>{calendarLabel(c)}</option>)}
               </select>
             </label>
             <label>{t('Sort by')}
@@ -163,7 +163,7 @@ export function SearchModal({ sessionId, calendars, timezone, onClose, onSelect 
             : !searchable ? t('Type at least two characters.')
             : !ready || query.isPending ? t('Searching…')
             : query.isError ? t('Search failed. Please try again.')
-            : !results.length ? t('No matching events or tasks.')
+            : !results.length && !query.hasNextPage ? t('No matching events or tasks.')
             : query.hasNextPage ? t('Showing {count} results. More are available.', { count: results.length })
             : tn('results', results.length)}
         </div>
@@ -191,7 +191,7 @@ export function SearchModal({ sessionId, calendars, timezone, onClose, onSelect 
             );
           })}
         </ul>
-        {results.length > 0 && query.hasNextPage && (
+        {ready && query.hasNextPage && (
           <button type='button' aria-disabled={query.isFetchingNextPage}
             onClick={() => { if (!query.isFetchingNextPage) void query.fetchNextPage(); }}
             className='mx-4 mb-3 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-slate-50'>

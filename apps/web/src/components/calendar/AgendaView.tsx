@@ -66,7 +66,7 @@ export function AgendaView({
           <span className='block truncate text-xs text-slate-500'>
             {isOverdue(todo, timezone, now) && <span className='text-red-700'>{t('Overdue')} · </span>}
             {[t('Task'), todo.priority > 0 && `${t('Priority')}: ${t(priorityLabel(todo.priority))}`,
-              calendar?.displayName].filter(Boolean).join(' · ')}
+              calendar?.displayName, calendar?.readOnly && t('Read-only')].filter(Boolean).join(' · ')}
           </span>
         </span>
         {canScheduleTask(todo, calendar) && (
@@ -89,7 +89,7 @@ export function AgendaView({
         </section>
       )}
       {groups.map(({ dateKey, startMs, endMs, events, tasks: dayTasks }) => (
-        <section key={dateKey}>
+        <section key={dateKey} data-day={dateKey}>
           <h2 className={HEADING + (dateKey === todayDateKey ? 'text-brand-700' : 'text-slate-700')}>
             {dateKey === todayDateKey && `${t('Today')} · `}{heading.format(new Date(`${dateKey}T12:00:00Z`))}
           </h2>
@@ -101,7 +101,7 @@ export function AgendaView({
               const end = event.endUtcMs > endMs ? '–' : formatTimeInTimezone(event.endUtcMs, timezone, timeFormat);
               return (
                 <li key={event.id}>
-                  <button type='button' onClick={() => onSelectEvent(event)}
+                  <button type='button' data-event-id={event.id} onClick={() => onSelectEvent(event)}
                     className='flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left hover:bg-slate-50'>
                     <span className='w-16 shrink-0 text-xs text-slate-600'>
                       {event.isAllDay ? t('All day') : <>{start}<br />{end}</>}

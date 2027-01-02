@@ -6,6 +6,7 @@ import type {
   EventOccurrenceDto,
   ListEventsQuery,
   MoveEventRequest,
+  RecurrenceEditScope,
   RecurrencePreview,
   RecurrencePreviewQuery,
   SyncStatus,
@@ -18,14 +19,18 @@ import {
   calendars,
   events,
   type AccountRow,
+  type CalendarObjectRow,
   type CalendarRow,
 } from '../db/schema.js';
-import { CaldavAuthError, CaldavNotFoundError, CaldavPreconditionError } from '../caldav/errors.js';
+import {
+  CaldavAuthError, CaldavNetworkError, CaldavNotFoundError, CaldavPreconditionError,
+} from '../caldav/errors.js';
 import { normalizeEtag } from '../caldav/xml-parser.js';
-import { isMeeting } from '../ics/compare.js';
-import { createEventIcs, excludeOccurrenceIcs, mutateEventIcs } from '../ics/mutator.js';
+import { isMeeting, sameContent } from '../ics/compare.js';
+import { createEventIcs, excludeOccurrenceIcs, mutateEventIcs, type MutateEventIcsPatch } from '../ics/mutator.js';
 import { parseCalendarObject } from '../ics/parser.js';
 import { expandCalendarObjectEvents } from '../ics/recurrence.js';
+import { SeriesCut, seriesContent, splitError } from '../ics/split.js';
 import { parseIsoToUtcMs } from '../ics/timezones.js';
 import { checkRemoteDuplicates } from './ics-import.service.js';
 import {
@@ -35,6 +40,7 @@ import {
   type ICaldavClient,
 } from './sync.service.js';
 import { markObjectConflict, upsertCalendarObjectWithProjection } from './projection.js';
+import { offerUndo } from './undo.service.js';
 import { AppError, EtagConflictError, NotFoundError, ValidationError } from './errors.js';
 
 export interface ServiceClientOptions {
@@ -249,13 +255,11 @@ export async function updateEvent(
     throw new NotFoundError('Event not found');
   }
 
-  if (input.scope === 'this' && !input.recurrenceId) {
-    throw new ValidationError('recurrenceId is required when scope is "this"');
+  if (input.scope !== 'all' && !input.recurrenceId) {
+    throw new ValidationError(`recurrenceId is required when scope is "${input.scope}"`);
   }
 
-  const updatedIcs = mutateEventIcs(obj.rawIcs, {
-    scope: input.scope,
-    recurrenceId: input.recurrenceId,
+  const patch = {
     summary: input.summary,
     start: input.start,
     end: input.end,
@@ -266,7 +270,15 @@ export async function updateEvent(
     status: input.status,
     rrule: input.rrule,
     reminderMinutes: input.reminderMinutes,
-  });
+  };
+  let updatedIcs: string;
+  if (input.scope === 'following') {
+    const cut = new SeriesCut(obj.rawIcs, input.recurrenceId!, calendar.timezone ?? 'UTC');
+    if (!cut.isWhole) return splitSeries(db, account, uid, input, patch, targetTimezone, options);
+    updatedIcs = cut.isFirst ? mutateEventIcs(obj.rawIcs, { ...patch, scope: 'all' }) : cut.continue(uid, patch);
+  } else {
+    updatedIcs = mutateEventIcs(obj.rawIcs, { ...patch, scope: input.scope, recurrenceId: input.recurrenceId });
+  }
 
   const expectedEtag = input.etag ?? obj.etag;
   const client = getClient(account, options);
@@ -334,7 +346,16 @@ export async function updateEvent(
     syncStatus: 'synced',
   });
 
-  const parsed = parseCalendarObject(updatedIcs, calendar.timezone ?? 'UTC');
+  return describeEvent(stored, calendar, targetTimezone);
+}
+
+/** A saved event with the occurrences around its start. */
+function describeEvent(
+  stored: { objectId: string; uid: string; etag: string | null; rawIcs: string },
+  calendar: CalendarRow,
+  targetTimezone: string,
+): { objectId: string; uid: string; etag: string | null; occurrences: EventOccurrenceDto[] } {
+  const parsed = parseCalendarObject(stored.rawIcs, calendar.timezone ?? 'UTC');
   const anchorStart = parsed.events[0]?.startAtUtc ?? Date.now();
   const anchorEnd = parsed.events[0]?.endAtUtc ?? anchorStart + 3_600_000;
 
@@ -343,7 +364,7 @@ export async function updateEvent(
     calendarId: calendar.id,
     etag: stored.etag,
     syncStatus: 'synced',
-    rawIcs: updatedIcs,
+    rawIcs: stored.rawIcs,
     rangeStartUtcMs: anchorStart - 86_400_000,
     rangeEndUtcMs: anchorEnd + 86_400_000,
     targetTimezone,
@@ -364,7 +385,7 @@ export async function deleteEvent(
   uid: string,
   query: DeleteEventRequest,
   options: ServiceClientOptions,
-): Promise<{ deleted: true; uid: string; scope: 'all' | 'this' }> {
+): Promise<{ deleted: true; uid: string; scope: RecurrenceEditScope; undoToken?: string }> {
   const calendar = assertCalendarOwnership(db, account.id, query.calendarId);
   if (calendar.readOnly) {
     throw new ValidationError('Calendar is read-only');
@@ -380,6 +401,14 @@ export async function deleteEvent(
     throw new NotFoundError('Event not found');
   }
 
+  if (query.scope === 'following') {
+    if (!query.recurrenceId) {
+      throw new ValidationError('recurrenceId is required when deleting this and following occurrences');
+    }
+    const cut = new SeriesCut(obj.rawIcs, query.recurrenceId, calendar.timezone ?? 'UTC');
+    if (!cut.isWhole) return endSeries(db, account, uid, query, options);
+  }
+
   const expectedEtag = query.etag ?? obj.etag;
   const client = getClient(account, options);
 
@@ -387,7 +416,9 @@ export async function deleteEvent(
     if (!query.recurrenceId) {
       throw new ValidationError('recurrenceId is required when deleting a single occurrence');
     }
-    const updatedIcs = excludeOccurrenceIcs(obj.rawIcs, query.recurrenceId); {
+    const updatedIcs = excludeOccurrenceIcs(obj.rawIcs, query.recurrenceId);
+    let undo: { undoToken?: string };
+    {
       try {
         const putResult = await client.putObject(obj.href, updatedIcs, { ifMatch: expectedEtag });
         upsertCalendarObjectWithProjection(db, {
@@ -399,6 +430,7 @@ export async function deleteEvent(
           calendarTimezone: calendar.timezone ?? 'UTC',
           syncStatus: 'synced',
         });
+        undo = offerUndo(db, account.id, obj, expectedEtag, putResult);
       } catch (err) {
         if (err instanceof CaldavPreconditionError) {
           let remoteEtag: string | null = null;
@@ -421,7 +453,7 @@ export async function deleteEvent(
         throw err;
       }
     }
-    return { deleted: true, uid, scope: 'this' };
+    return { deleted: true, uid, scope: 'this', ...undo };
   }
 
   try {
@@ -449,7 +481,181 @@ export async function deleteEvent(
   }
 
   db.delete(calendarObjects).where(eq(calendarObjects.id, obj.id)).run();
-  return { deleted: true, uid, scope: 'all' };
+  return { deleted: true, uid, scope: 'all', ...offerUndo(db, account.id, obj, expectedEtag, null) };
+}
+
+interface SplittableSeries {
+  calendar: CalendarRow;
+  obj: CalendarObjectRow;
+}
+
+/** Call inside the write queue, where the cached copy can no longer be replaced by a sync. */
+function assertSplittableSeries(
+  db: Db, accountId: string, uid: string, input: { calendarId: string; etag?: string | null },
+): SplittableSeries {
+  const calendar = assertCalendarOwnership(db, accountId, input.calendarId);
+  if (calendar.readOnly) throw new ValidationError('Calendar is read-only');
+  const obj = db
+    .select()
+    .from(calendarObjects)
+    .where(and(eq(calendarObjects.calendarId, calendar.id), eq(calendarObjects.uid, uid),
+      eq(calendarObjects.componentType, 'VEVENT')))
+    .get();
+  if (!obj) throw new NotFoundError('Event not found');
+  if (obj.syncStatus !== 'synced') throw splitError('SPLIT_NOT_SYNCED');
+  if (input.etag && normalizeEtag(input.etag) !== normalizeEtag(obj.etag)) throw splitError('SPLIT_CHANGED');
+  if (isMeeting(obj.rawIcs)) throw splitError('SPLIT_MEETING');
+  return { calendar, obj };
+}
+
+/** Delete the selected occurrence and all later ones. */
+function endSeries(
+  db: Db,
+  account: AccountRow,
+  uid: string,
+  query: DeleteEventRequest,
+  options: ServiceClientOptions,
+): Promise<{ deleted: true; uid: string; scope: 'following'; undoToken?: string }> {
+  return queueCalendarWrite(db, account.id, async () => {
+    const { calendar, obj } = assertSplittableSeries(db, account.id, uid, query);
+    const head = new SeriesCut(obj.rawIcs, query.recurrenceId!, calendar.timezone ?? 'UTC').end();
+    // Without a version the series could not be replaced conditionally.
+    if (!obj.etag) throw splitError('SPLIT_CHANGED');
+    const client = getClient(account, options);
+    let saved;
+    try {
+      saved = await client.putObject(obj.href, head, { ifMatch: obj.etag });
+    } catch (err) {
+      if (!(err instanceof CaldavPreconditionError)) throw err;
+      const remote = await client.getObject(obj.href).catch(() => null);
+      markObjectConflict(db, obj.id, remote?.etag ?? null, remote?.rawIcs ?? null);
+      throw new EtagConflictError({ objectId: obj.id, uid, expectedEtag: obj.etag, remoteEtag: remote?.etag ?? null });
+    }
+    upsertCalendarObjectWithProjection(db, {
+      existingObjectId: obj.id,
+      calendarId: calendar.id,
+      href: obj.href,
+      etag: saved.etag ?? await client.getObject(obj.href).then((remote) => remote.etag, () => null),
+      rawIcs: head,
+      calendarTimezone: calendar.timezone ?? 'UTC',
+      syncStatus: 'synced',
+    });
+    return { deleted: true, uid, scope: 'following', ...offerUndo(db, account.id, obj, obj.etag, saved) };
+  });
+}
+
+/**
+ * Change the selected occurrence and all later ones. They are first stored as a new series; only then
+ * is the original shortened, so at every moment each occurrence exists at least once.
+ */
+function splitSeries(
+  db: Db,
+  account: AccountRow,
+  uid: string,
+  input: UpdateEventRequest,
+  patch: MutateEventIcsPatch,
+  targetTimezone: string,
+  options: ServiceClientOptions,
+): Promise<{ objectId: string; uid: string; etag: string | null; occurrences: EventOccurrenceDto[] }> {
+  return queueCalendarWrite(db, account.id, async () => {
+    const { calendar, obj } = assertSplittableSeries(db, account.id, uid, input);
+    const calendarTimezone = calendar.timezone ?? 'UTC';
+    const client = getClient(account, options);
+    let original;
+    try {
+      original = await client.getObject(obj.href);
+    } catch (err) {
+      if (err instanceof CaldavNotFoundError) throw splitError('SPLIT_CHANGED');
+      throw err;
+    }
+    const etag = normalizeEtag(original.etag);
+    if (!etag || etag !== normalizeEtag(obj.etag)) throw splitError('SPLIT_CHANGED');
+    if (isMeeting(original.rawIcs)) throw splitError('SPLIT_MEETING');
+
+    const tailUid = crypto.randomUUID();
+    const cut = new SeriesCut(original.rawIcs, input.recurrenceId!, calendarTimezone);
+    const head = cut.end();
+    const tail = cut.continue(tailUid, patch);
+    const href = buildObjectHref(calendar.href, tailUid);
+
+    const store = (ics: string, savedEtag: string | null, target: { href: string; existingObjectId?: string }) =>
+      upsertCalendarObjectWithProjection(db, {
+        ...target, calendarId: calendar.id, etag: savedEtag, rawIcs: ics, calendarTimezone, syncStatus: 'synced',
+      });
+    const readOriginal = async () => {
+      try {
+        return await client.getObject(obj.href);
+      } catch {
+        return null;
+      }
+    };
+    const isUntouched = (saved: { etag: string | null; rawIcs: string } | null) => saved !== null &&
+      normalizeEtag(saved.etag) === etag && sameContent(saved.rawIcs, original.rawIcs);
+    /** Withdraw the new series only while the original is known to still hold every occurrence. */
+    const withdrawTail = async (tailEtag: string | null): Promise<boolean> => {
+      if (!tailEtag || !isUntouched(await readOriginal())) return false;
+      try {
+        await client.deleteObject(href, { ifMatch: tailEtag });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    /** Whatever was stored must be visible, so that the user can decide. */
+    const showTail = async () => {
+      try {
+        const saved = await client.getObject(href);
+        store(saved.rawIcs, saved.etag, { href });
+      } catch {
+        // The next sync will find it.
+      }
+    };
+
+    let created;
+    try {
+      created = await client.putObject(href, tail, { ifNoneMatch: true });
+    } catch (err) {
+      // An interrupted write may still have been stored, or be stored later.
+      const state = await resourceState(client, href);
+      if (state === 'present') await showTail();
+      throw splitError(err instanceof CaldavAuthError || (!(err instanceof CaldavNetworkError) && state === 'missing')
+        ? 'SPLIT_REFUSED' : 'SPLIT_UNCONFIRMED');
+    }
+
+    let copy;
+    try {
+      const saved = await client.getObject(href);
+      if (seriesContent(saved.rawIcs, calendarTimezone) === seriesContent(tail, calendarTimezone)) copy = saved;
+    } catch {
+      // Handled below: an unreadable series is not a confirmed one.
+    }
+    if (!copy) {
+      if (await withdrawTail(created.etag)) throw splitError('SPLIT_REFUSED');
+      await showTail();
+      throw splitError('SPLIT_UNCONFIRMED');
+    }
+
+    let headEtag: string | null;
+    try {
+      headEtag = (await client.putObject(obj.href, head, { ifMatch: etag })).etag ?? (await readOriginal())?.etag ?? null;
+    } catch (err) {
+      const saved = await readOriginal();
+      if (!saved || !sameContent(saved.rawIcs, head)) {
+        // After a timeout the server may still finish the write, so only a clear refusal is undone.
+        if ((err instanceof CaldavPreconditionError || err instanceof CaldavAuthError) && await withdrawTail(copy.etag)) {
+          throw splitError('SPLIT_REFUSED');
+        }
+        store(copy.rawIcs, copy.etag, { href });
+        if (saved) store(saved.rawIcs, saved.etag, { href: obj.href, existingObjectId: obj.id });
+        throw splitError('SPLIT_PARTIAL');
+      }
+      headEtag = saved.etag;
+    }
+
+    store(head, headEtag, { href: obj.href, existingObjectId: obj.id });
+    return describeEvent(store(copy.rawIcs, copy.etag, { href }), calendar, targetTimezone);
+  });
 }
 
 /** First dates of a rule, computed from the same resource and by the same code as a saved event. */
@@ -472,7 +678,7 @@ export function previewRecurrence(
         eq(calendarObjects.componentType, 'VEVENT')))
       .get();
     if (!obj) throw new NotFoundError('Event not found');
-    rawIcs = mutateEventIcs(obj.rawIcs, {
+    const patch = {
       rrule: query.rrule,
       ...(query.start && {
         start: query.start,
@@ -480,7 +686,9 @@ export function previewRecurrence(
         isAllDay: query.isAllDay === undefined ? undefined : query.isAllDay === 'true',
         timezone,
       }),
-    });
+    };
+    const cut = query.recurrenceId ? new SeriesCut(obj.rawIcs, query.recurrenceId, calendarTimezone) : null;
+    rawIcs = cut && !cut.isFirst ? cut.continue('preview', patch) : mutateEventIcs(obj.rawIcs, patch);
   } else {
     if (!query.start || !query.end) throw new ValidationError('start and end are required');
     if (parseIsoToUtcMs(query.end, timezone) < parseIsoToUtcMs(query.start, timezone)) {

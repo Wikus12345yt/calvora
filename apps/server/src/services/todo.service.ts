@@ -20,11 +20,13 @@ import {
   type TodoRow,
 } from '../db/schema.js';
 import { CaldavPreconditionError } from '../caldav/errors.js';
+import { readTodoReminders } from '../ics/alarms.js';
 import { createTodoIcs, mutateTodoIcs } from '../ics/mutator.js';
 import { dueIsDate } from '../ics/parser.js';
 import { createClientForAccount } from './sync.service.js';
 import { markObjectConflict, upsertCalendarObjectWithProjection } from './projection.js';
 import { createEvent, type ServiceClientOptions } from './event.service.js';
+import { offerUndo } from './undo.service.js';
 import { EtagConflictError, NotFoundError, ValidationError } from './errors.js';
 
 function buildObjectHref(calendarHref: string, uid: string): string {
@@ -71,6 +73,7 @@ function toTodoDto(row: TodoRow, etag: string | null, syncStatus: string, rawIcs
     completedAtUtc: row.completedAtUtc,
     estimatedMinutes: row.estimatedMinutes ?? 30,
     categories,
+    ...readTodoReminders(rawIcs),
   };
 }
 
@@ -153,6 +156,7 @@ export async function createTodo(
     dueIsAllDay: input.dueIsAllDay,
     estimatedMinutes: input.estimatedMinutes,
     categories: input.categories,
+    reminderMinutes: input.reminderMinutes,
   });
 
   const href = buildObjectHref(calendar.href, uid);
@@ -212,6 +216,7 @@ export async function updateTodo(
     dueIsAllDay: input.dueIsAllDay,
     estimatedMinutes: input.estimatedMinutes,
     categories: input.categories,
+    reminderMinutes: input.reminderMinutes,
   });
 
   const expectedEtag = input.etag ?? obj.etag;
@@ -281,7 +286,7 @@ export async function deleteTodo(
   uid: string,
   query: DeleteTodoQuery,
   options: ServiceClientOptions,
-): Promise<{ deleted: true; uid: string }> {
+): Promise<{ deleted: true; uid: string; undoToken?: string }> {
   const calendar = assertCalendarOwnership(db, account.id, query.calendarId);
   if (calendar.readOnly) {
     throw new ValidationError('Calendar is read-only');
@@ -324,7 +329,7 @@ export async function deleteTodo(
   }
 
   db.delete(calendarObjects).where(eq(calendarObjects.id, obj.id)).run();
-  return { deleted: true, uid };
+  return { deleted: true, uid, ...offerUndo(db, account.id, obj, expectedEtag, null) };
 }
 
 export async function timeBlockTodo(

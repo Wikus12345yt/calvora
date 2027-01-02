@@ -10,7 +10,7 @@ function task(summary: string, due: string | null = null, patch: Partial<TodoDto
     id: summary, objectId: summary, calendarId: 'c', uid: summary, etag: null, syncStatus: 'synced', summary,
     description: null, status: 'NEEDS-ACTION', priority: 0, percentComplete: 0, due,
     dueAtUtc: due === null ? null : Date.parse(due), dueIsAllDay: due?.length === 10, dtstartUtc: null,
-    completedAtUtc: null, estimatedMinutes: 30, categories: [], ...patch,
+    completedAtUtc: null, estimatedMinutes: 30, categories: [], reminderMinutes: [], otherAlarms: 0, ...patch,
   };
 }
 const names = (todos: TodoDto[]) => todos.map((todo) => todo.summary);

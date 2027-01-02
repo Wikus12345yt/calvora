@@ -138,6 +138,7 @@ export function MonthGridView({
                       <button
                         key={ev.id}
                         type='button'
+                        data-event-id={ev.id}
                         {...eventHandlers(ev, cell.dateKey, canMove)}
                         title={ev.summary + moveHint}
                         style={{ backgroundColor: color }}
@@ -156,6 +157,7 @@ export function MonthGridView({
                     <button
                       key={ev.id}
                       type='button'
+                      data-event-id={ev.id}
                       {...eventHandlers(ev, cell.dateKey, canMove)}
                       title={`${startTime} ${ev.summary}${moveHint}`}
                       className={

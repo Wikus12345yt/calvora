@@ -4,7 +4,7 @@ This is the public, version-controlled backlog for Android, the web app and the 
 
 **Current baseline:** [v0.2.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.2.0) is stable. [v0.3.0](docs/TODO_V0_3.md) is in development. Android preview versions are independent of server versions. See the [changelog](CHANGELOG.md) for shipped features.
 
-**Next:** test Android dev.5 on a phone, including reminder delivery, reboot and battery saving, verify the ARM64 image and complete the v0.3 release checks. Decide whether the finished v0.4 work ships with v0.3 or separately; the remaining v0.4 scope is in [docs/TODO_V0_4.md](docs/TODO_V0_4.md). Keep Calvora lightweight, self-hosted and free of tracking. Preserve third-party iCalendar fields and use conditional writes.
+**Next:** test Android dev.5 on a phone, including reminder delivery, reboot and battery saving, verify the ARM64 image and complete the v0.3 release checks. Decide whether the finished v0.4 work ships with v0.3 or separately; details are in [docs/TODO_V0_4.md](docs/TODO_V0_4.md). Keep Calvora lightweight, self-hosted and free of tracking. Preserve third-party iCalendar fields and use conditional writes.
 
 ## Native Android — Kotlin and Jetpack Compose
 
@@ -64,20 +64,21 @@ This is the public, version-controlled backlog for Android, the web app and the 
 
 - [x] Confirm scope and create a focused release checklist in docs. Keep this plan as the cross-platform roadmap.
 - [x] Extend Agenda with overdue and current tasks, day groups, week navigation, quick completion, scheduling without dragging and shortcut A.
-- [ ] Improve touch navigation, gestures and PWA install guidance where supported.
+- [x] Improve touch navigation, gestures and PWA install guidance where supported. Not yet tried on a real phone.
 - [x] Compare title, times, location and description side by side, with optional ICS details. Support local, remote, keep both and remote deletion.
-- [ ] Add ETag-safe undo for deleted tasks and events.
+- [x] Add ETag-safe undo for deleted tasks and events.
 - [x] Build a graphical recurrence editor: intervals, weekdays, last Friday, first working day, count, end date, no end and five-date preview. Preserve unfamiliar rules.
-- [ ] Edit this and following occurrences.
+- [x] Edit and delete this and following occurrences. Series that cannot be split safely are refused.
 - [x] Duplicate events and move them between calendars. Confirm the target write before deleting the source and recover from partial failure.
-- [ ] Copy and paste events.
+- [x] Copy and paste events.
 - [x] Calendar ordering, separate event/task defaults and show-only.
-- [ ] Calendar groups and permissions. Consider deletion only with explicit approval, export and confirmation.
+- [x] Calendar groups and permission labels.
+- [ ] Consider calendar deletion only with explicit approval, export and confirmation.
 - [x] Task overdue view, sorting, priority, categories and completion percentage.
-- [ ] Task reminders. Evaluate subtasks and optional Kanban.
+- [x] Task reminders. Evaluated subtasks and Kanban: one level of subtasks (RELATED-TO) is worth a later milestone; Kanban is not planned, because VTODO has only four statuses.
 - [x] Search by calendar, date, type, status and overdue state, with relevance/date sorting, pagination beyond 30 results and calendar:, after:, type: and status: operators.
-- [ ] Open the next occurrence in range from a recurring search result.
-- [ ] Default reminders, 5/10/30-minute snooze, notification history and translated server errors.
+- [x] Open the next occurrence in range from a recurring search result.
+- [x] Default reminders, 5/10/30-minute snooze, notification history and translated server errors.
 
 ## v0.5.0 — reliability, privacy and self-hosting
 

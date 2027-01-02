@@ -9,6 +9,9 @@ export interface KeyboardShortcutsOptions {
   onSwitchView: (view: AppView) => void;
   onPrevious?: () => void;
   onNext?: () => void;
+  /** Return true when there was something to copy or paste; otherwise the browser handles the keys. */
+  onCopy?: () => boolean;
+  onPaste?: () => boolean;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -20,7 +23,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
-  const { enabled, onSearch, onNewEvent, onToday, onSwitchView, onPrevious, onNext } = options;
+  const { enabled, onSearch, onNewEvent, onToday, onSwitchView, onPrevious, onNext, onCopy, onPaste } = options;
 
   useEffect(() => {
     if (!enabled) return;
@@ -34,7 +37,12 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
         if (!event.repeat) onSearch();
         return;
       }
-      if (modifier) return;
+      if (modifier) {
+        const action = event.shiftKey ? undefined : key === 'c' ? onCopy : key === 'v' ? onPaste : undefined;
+        // Selected text belongs to the browser's own clipboard.
+        if (action && !event.repeat && (window.getSelection()?.isCollapsed ?? true) && action()) event.preventDefault();
+        return;
+      }
       switch (key) {
         case 'n':
           event.preventDefault();
@@ -79,5 +87,5 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [enabled, onSearch, onNewEvent, onToday, onSwitchView, onPrevious, onNext]);
+  }, [enabled, onSearch, onNewEvent, onToday, onSwitchView, onPrevious, onNext, onCopy, onPaste]);
 }

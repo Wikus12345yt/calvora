@@ -2,6 +2,7 @@ import { t } from '../../lib/i18n';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { CALENDAR_NAME_MAX_LENGTH, CalendarDisplayNameSchema, type CalendarDto } from '@calvora/shared';
 import { useSaveCalendarNameMutation } from '../../api/queries';
+import { errorText } from '../../lib/errors';
 
 export type CalendarNameTarget = 'new' | Pick<CalendarDto, 'id' | 'displayName'>;
 
@@ -66,7 +67,7 @@ export function CalendarNameDialog({ target, calendars, sessionId, onClose }: Ca
         </div>
         {(unavailable || save.isError) && (
           <p role='alert' className='rounded-lg bg-red-50 p-3 text-sm text-red-800'>
-            {unavailable ? t('This calendar is no longer available for editing.') : save.error?.message}
+            {unavailable ? t('This calendar is no longer available for editing.') : errorText(save.error)}
           </p>
         )}
         <div className='flex justify-end gap-2 text-sm font-medium'>

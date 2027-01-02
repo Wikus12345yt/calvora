@@ -452,10 +452,12 @@ export class CaldavClient {
     }
 
     let etag = normalizeEtag(res.headers.get('etag'));
+    let etagUncertain = false;
     if (!etag) {
       try {
         const fetched = await this.getObject(href);
         etag = fetched.etag;
+        etagUncertain = fetched.rawIcs !== rawIcs;
       } catch {
         etag = null;
       }
@@ -464,6 +466,7 @@ export class CaldavClient {
     return {
       href: this.resolvePath(href),
       etag,
+      ...(etagUncertain && { etagUncertain }),
     };
   }
 

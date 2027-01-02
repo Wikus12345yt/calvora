@@ -7,8 +7,8 @@ const UNITS: Array<[minutes: number, label: 'weeks before' | 'days before' | 'ho
   [1, 'minutes before'],
 ];
 
-export function formatReminder(minutes: number): string {
-  if (minutes === 0) return t('At start time');
+export function formatReminder(minutes: number, task = false): string {
+  if (minutes === 0) return task ? t('At due time') : t('At start time');
   const [size, label] = UNITS.find(([unit]) => minutes % unit === 0) ?? [1, 'minutes before'];
   return tn(label, minutes / size);
 }

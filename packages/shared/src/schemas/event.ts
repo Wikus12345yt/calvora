@@ -4,7 +4,7 @@ import { IsoDateTimeSchema, SyncStatusSchema, TimezoneSchema } from './common.js
 export const EventStatusSchema = z.enum(['CONFIRMED', 'TENTATIVE', 'CANCELLED']);
 export type EventStatus = z.infer<typeof EventStatusSchema>;
 
-export const RecurrenceEditScopeSchema = z.enum(['all', 'this']);
+export const RecurrenceEditScopeSchema = z.enum(['all', 'this', 'following']);
 export type RecurrenceEditScope = z.infer<typeof RecurrenceEditScopeSchema>;
 
 // Four weeks, the longest lead time offered by the editor.
@@ -44,7 +44,10 @@ export const EventOccurrenceDtoSchema = EventOccurrenceFieldsSchema.extend({
     startUtcMs: true, endUtcMs: true, isAllDay: true, timezone: true,
   }).extend(EventOccurrenceFieldsSchema.pick({
     summary: true, description: true, location: true, reminderMinutes: true,
-  }).partial().shape).optional(),
+  }).partial().shape).extend({
+    /** Dates of a rule with COUNT from this occurrence to the end, including both. */
+    remainingCount: z.number().optional(),
+  }).optional(),
 });
 export type EventOccurrenceDto = z.infer<typeof EventOccurrenceDtoSchema>;
 
@@ -110,6 +113,8 @@ export const RecurrencePreviewQuerySchema = z.object({
   rrule: z.string().min(1).max(1000),
   calendarId: z.string().min(1).optional(),
   uid: z.string().min(1).optional(),
+  /** Preview the part of the series that starts with this occurrence. */
+  recurrenceId: z.string().min(1).optional(),
   start: IsoDateTimeSchema.optional(),
   end: IsoDateTimeSchema.optional(),
   isAllDay: z.enum(['true', 'false']).optional(),

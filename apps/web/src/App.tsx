@@ -26,6 +26,7 @@ import {
   useSessionQuery,
   useTimeBlockTodoMutation,
   useTodosQuery,
+  useUndoDeleteMutation,
   useUpdateCalendarMutation,
   useUpdateEventMutation,
   useUpdatePreferencesMutation,
@@ -44,14 +45,19 @@ import { CalendarNameDialog, type CalendarNameTarget } from './components/layout
 import { IcsImportDialog } from './components/layout/IcsImportDialog';
 import { SidePanel, useDockedPanels } from './components/layout/SidePanel';
 import { TopBar } from './components/layout/TopBar';
+import { UndoNotice, type UndoOffer } from './components/layout/UndoNotice';
+import { ReminderCenter } from './components/reminders/ReminderCenter';
 import { SearchModal } from './components/search/SearchModal';
 import { TodoSidebar, useTaskDraft } from './components/todos/TodoSidebar';
 import { useAutoSync } from './hooks/useAutoSync';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useReminderNotifications } from './hooks/useReminderNotifications';
+import { useSwipeNavigation } from './hooks/useSwipeNavigation';
 import type { DraggedTodoPayload, EventTimes } from './lib/dnd';
+import { pasteDraft } from './lib/event-copy';
+import { errorText as formatError } from './lib/errors';
 import { toggleDonePatch } from './lib/tasks';
-import { orderCalendars, useCalendarPreferences, useDisplayPreferences, withDefaultFirst } from './lib/preferences';
+import { calendarSections, orderCalendars, useCalendarPreferences, useDisplayPreferences, withDefaultFirst } from './lib/preferences';
 import {
   type AppView,
   addDaysToDateKey,
@@ -72,12 +78,6 @@ type EventModalState =
 interface BannerNotice {
   kind: 'info' | 'error';
   message: string;
-}
-
-function formatError(err: unknown): string {
-  if (err instanceof ApiClientError) return err.message;
-  if (err instanceof Error) return err.message;
-  return t('Unexpected error occurred.');
 }
 
 function computeDefaultSlot(dateKey: string, timezone: string, durationMinutes = 60) {
@@ -163,6 +163,11 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   const [resolvingObjectId, setResolvingObjectId] = useState<string | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
+  const [undoOffer, setUndoOffer] = useState<UndoOffer | null>(null);
+  const closeUndo = useCallback(() => setUndoOffer(null), []);
+  // Meetings and uncertain versions come without a token and cannot be undone.
+  const offerUndo = useCallback((token: string | undefined, name: string) =>
+    setUndoOffer(token ? { token, name: name || t('Untitled') } : null), []);
 
   const todayDateKey = getTodayDateKey(timezone);
   const viewRange = useMemo(
@@ -171,10 +176,10 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   );
 
   const calendarsQuery = useCalendarsQuery();
-  const { order, eventCalendarId, taskCalendarId } = useCalendarPreferences(sessionData.account.id);
+  const { order, groups, eventCalendarId, taskCalendarId } = useCalendarPreferences(sessionData.account.id);
   const calendars = useMemo(
-    () => orderCalendars(calendarsQuery.data?.calendars ?? [], order),
-    [calendarsQuery.data, order],
+    () => calendarSections(orderCalendars(calendarsQuery.data?.calendars ?? [], order), groups).flatMap((section) => section.calendars),
+    [calendarsQuery.data, order, groups],
   );
   // New items go to the first suitable calendar of the list they receive.
   const eventCalendars = useMemo(() => withDefaultFirst(calendars, eventCalendarId), [calendars, eventCalendarId]);
@@ -212,8 +217,9 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   const deleteTodoMutation = useDeleteTodoMutation();
   const timeBlockMutation = useTimeBlockTodoMutation();
   const resolveConflictMutation = useResolveConflictMutation();
+  const undoMutation = useUndoDeleteMutation();
   const writing = [createEventMutation, updateEventMutation, deleteEventMutation, moveEventMutation, createTodoMutation,
-    updateTodoMutation, deleteTodoMutation, timeBlockMutation, resolveConflictMutation].some(m => m.isPending);
+    updateTodoMutation, deleteTodoMutation, timeBlockMutation, resolveConflictMutation, undoMutation].some(m => m.isPending);
   const taskDraft = useTaskDraft(timezone);
   const unsavedTask = !!taskDraft.newSummary.trim() || taskDraft.dirtyEdit;
   useEffect(() => {
@@ -234,7 +240,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   const notifications = useReminderNotifications(
     sessionData.account.id,
     timezone,
-    visibleEventCalendarIds,
+    calendars,
     (message) => showNotice('error', message),
   );
 
@@ -280,6 +286,8 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     [view, timezone],
   );
 
+  const swipeHandlers = useSwipeNavigation(handleNavigate);
+
   const openNewEventModal = useCallback(
     (draft?: Partial<EventModalDraft>) => {
       const slot = computeDefaultSlot(anchorDateKey, timezone, 60);
@@ -304,6 +312,25 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     setModalError(null);
     setModalState({ open: true, mode: 'create', draft });
   }, []);
+
+  // Kept only in memory: the workspace, and the copy with it, ends with the session.
+  const [copiedEvent, setCopiedEvent] = useState<EventOccurrenceDto | null>(null);
+  const handleCopyEvent = (event: EventOccurrenceDto) => {
+    setCopiedEvent(event);
+    showNotice('info', t('Copied "{event}". Press Ctrl/⌘ V to paste it on a day.', { event: event.summary }));
+  };
+  const copyFocusedEvent = () => {
+    const id = document.activeElement?.closest<HTMLElement>('[data-event-id]')?.dataset.eventId;
+    const event = occurrences.find((occ) => occ.id === id);
+    if (event) handleCopyEvent(event);
+    return Boolean(event);
+  };
+  const pasteEvent = () => {
+    if (!copiedEvent) return false;
+    const day = document.activeElement?.closest<HTMLElement>('[data-day], [data-month-date], [data-grid-date]')?.dataset;
+    handleDuplicateEvent(pasteDraft(copiedEvent, day?.day ?? day?.monthDate ?? day?.gridDate ?? anchorDateKey, timezone, calendars));
+    return true;
+  };
 
   const handleSelectEvent = useCallback((occ: EventOccurrenceDto) => {
     setModalError(null);
@@ -359,7 +386,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         {
           onSuccess: () => setModalState({ open: false }),
           onError: (err) => {
-            if (err instanceof ApiClientError && err.status === 409) {
+            if (err instanceof ApiClientError && err.status === 409 && !err.code.startsWith('SPLIT_')) {
               setModalState({ open: false });
               setConflictsOpen(true);
               showNotice(
@@ -398,6 +425,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
       recurrenceId: string | null;
     }) => {
       setModalError(null);
+      const name = modalState.open && modalState.mode === 'edit' ? modalState.event.summary : '';
       deleteEventMutation.mutate(
         {
           uid: params.uid,
@@ -409,9 +437,12 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           },
         },
         {
-          onSuccess: () => setModalState({ open: false }),
+          onSuccess: (deleted) => {
+            setModalState({ open: false });
+            offerUndo(deleted.undoToken, name);
+          },
           onError: (err) => {
-            if (err instanceof ApiClientError && err.status === 409) {
+            if (err instanceof ApiClientError && err.status === 409 && !err.code.startsWith('SPLIT_')) {
               setModalState({ open: false });
               setConflictsOpen(true);
               showNotice(
@@ -425,7 +456,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         },
       );
     },
-    [deleteEventMutation, showNotice],
+    [deleteEventMutation, modalState, offerUndo, showNotice],
   );
 
   const handleCreateTodo = useCallback(
@@ -460,6 +491,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
 
   const handleDeleteTodo = useCallback(
     (params: { uid: string; calendarId: string; etag: string | null }) => {
+      const name = todos.find((todo) => todo.uid === params.uid && todo.calendarId === params.calendarId)?.summary ?? '';
       deleteTodoMutation.mutate(
         {
           uid: params.uid,
@@ -469,6 +501,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           },
         },
         {
+          onSuccess: (deleted) => offerUndo(deleted.undoToken, name),
           onError: (err) => {
             if (err instanceof ApiClientError && err.status === 409) {
               setConflictsOpen(true);
@@ -480,7 +513,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         },
       );
     },
-    [deleteTodoMutation, showNotice],
+    [deleteTodoMutation, todos, offerUndo, showNotice],
   );
 
   const handleChangeEventTime = (event: EventOccurrenceDto, range: EventTimes) => {
@@ -583,7 +616,16 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     onSwitchView: handleChangeView,
     onPrevious: () => handleNavigate('prev'),
     onNext: () => handleNavigate('next'),
+    onCopy: copyFocusedEvent,
+    onPaste: pasteEvent,
   });
+
+  const undoNotice = (
+    <UndoNotice offer={undoOffer} undo={undoMutation} onClose={closeUndo} onRestored={(restored) => {
+      setUndoOffer((current) => current?.token === restored.token ? null : current);
+      showNotice('info', t('Restored "{name}".', { name: restored.name }));
+    }} />
+  );
 
   return (
     <div className='h-dvh flex flex-col overflow-hidden bg-slate-50'>
@@ -595,6 +637,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         isSyncing={isSyncing || sessionData.account.lastSyncStatus === 'syncing'}
         conflictsCount={conflicts.length}
         todoPanelOpen={todoPanelOpen}
+        reminders={<ReminderCenter notifications={notifications} timezone={timezone} />}
         onNavigate={handleNavigate}
         onChangeView={handleChangeView}
         onChangeTimezone={handleChangeTimezone}
@@ -638,6 +681,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           </button>
         </div>
       )}
+      {drawer !== 'tasks' && undoNotice}
 
       <div className='flex-1 flex min-h-0 overflow-hidden'>
         <SidePanel title='Calendars' docked={docked} open={docked || drawer === 'calendars'} onClose={() => setDrawer(null)}>
@@ -668,7 +712,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
           />
         </SidePanel>
 
-        <main className='flex-1 flex flex-col min-w-0 min-h-0 bg-white'>
+        <main {...swipeHandlers} className='flex-1 flex flex-col min-w-0 min-h-0 bg-white'>
           {view === 'agenda' ? (
             <AgendaView
               todos={todos}
@@ -719,8 +763,11 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         </main>
 
         <SidePanel title='Tasks' docked={docked} open={todoPanelOpen} onClose={() => setDrawer(null)}>
+          {/* The open drawer is modal, so a notice outside it could not be used. */}
+          {drawer === 'tasks' && undoNotice}
           <TodoSidebar
             draft={taskDraft}
+            notifications={notifications}
             isUpdating={updateTodoMutation.isPending}
             focusObjectId={searchTarget?.componentType === 'VTODO' ? searchTarget.objectId : null}
             onFocusHandled={clearSearchTarget}
@@ -780,6 +827,10 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         onUpdate={handleUpdateEvent}
         onDelete={handleDeleteEvent}
         onDuplicate={handleDuplicateEvent}
+        onCopy={(event) => {
+          setModalState({ open: false });
+          handleCopyEvent(event);
+        }}
         onMove={handleMoveEvent}
       />
 

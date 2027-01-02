@@ -18,7 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Choose Monday, Saturday or Sunday as the first day of the week, and 12-hour or 24-hour time. Both settings are saved in the current browser. Date and time inputs in the event editor still follow the browser language.
 - Drag events to another day in Month view. The local start time and duration stay the same across clock changes, and moving a repeating event changes only that occurrence.
 - Install Calvora as an app from supported browsers, with its own icon and window. Installation needs HTTPS (or localhost). There is no offline mode: Calvora does not store calendar responses for offline use.
-- Use Calvora in English or Polish. The first visit follows the browser language, and the choice is saved in this browser. Detailed error messages from the server remain in English.
+- Use Calvora in English or Polish. The first visit follows the browser language, and the choice is saved in this browser. Most server errors are translated; a few detailed ones remain in English.
 - Set a due date and an optional due time for a task. Without a time, the deadline is saved as an all-day date.
 - Agenda view in the web app: 14 days of events grouped by day (`A`). It is not saved as the default view.
 - Bottom navigation on phones for calendars, search, tasks and new events.
@@ -31,6 +31,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Duplicate an event or a series, and move events to another calendar. The original is deleted only after the copy is confirmed. Meetings with participants cannot be moved.
 - Compare conflicting versions side by side, keep both, and handle items deleted on the server.
 - Reorder calendars, show only one, and choose default calendars for new events and tasks. These settings are saved in the current browser.
+- Undo a deleted task, event or occurrence for 10 seconds. Newer changes on the server are never overwritten. Undo is not offered for meetings with participants.
+- Edit or delete this and following occurrences of a series. Calvora refuses series it cannot split safely.
+- Copy and paste events with `Ctrl`/`Cmd` + `C` and `V`, or copy from the editor. Nothing is saved until confirmed.
+- Group calendars in the sidebar, show or hide a whole group, and see which calendars are read-only or hold only events or tasks.
+- Set reminders on tasks with a due date and choose default reminders for new items. Snooze for 5, 10 or 30 minutes and review recent reminders. Reminders work only while Calvora is open.
+- Swipe to the previous or next period on touch screens, and find out how to install the app.
+- Recurring search results open the next occurrence, or one in the chosen date range.
 - Android dev.5: hourly day and week views, search, calendar visibility, event duplication, display preferences, default calendars, side-by-side conflicts and editing of simple series rules.
 - Ask before discarding unsaved event or task changes, deleting an entire series, or changing its start or recurrence. Series confirmations list example dates.
 
@@ -49,6 +56,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Keep task drafts when the tasks panel closes or the layout changes, and do not sign out while a change is being saved.
 - Return focus to the button that opened a drawer, and show the full timezone name on phones.
 - Include the last day of a series that ends on a date, in every timezone.
+- Show the first event of a series defined only by extra dates, and read extra dates in UTC correctly.
 - Refuse recurrence rules that can never occur, and no longer hang when another app has stored one.
 - Resolve a conflict against the current server version. Previously, accepting an item deleted on the server failed.
 - Fill the whole Month view when a month spans fewer than six weeks.

@@ -3,6 +3,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { ICS_IMPORT_MAX_BYTES, ICS_IMPORT_MAX_RESOURCES, type CalendarDto } from '@calvora/shared';
 import { ApiClientError } from '../../api/client';
 import { useIcsImport } from '../../api/queries';
+import { errorText, serverText } from '../../lib/errors';
+import { calendarLabel } from '../../lib/calendars';
 
 interface IcsImportDialogProps {
   calendars: CalendarDto[];
@@ -33,7 +35,7 @@ export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDial
   const busy = reading || preview.isPending || confirm.isPending;
   const canPreview = Boolean(destination && ics && !busy && !fileError && !result);
   const error = confirm.error ?? preview.error;
-  const message = error instanceof ApiClientError ? error.message : confirm.isError
+  const message = error instanceof ApiClientError ? errorText(error) : confirm.isError
     ? t('Could not confirm the import. Sync and check the destination before trying again.')
     : preview.isError ? t('Could not load a preview. Check your connection and try again.') : null;
 
@@ -112,7 +114,7 @@ export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDial
                 <option value='' disabled>{t('Choose a writable calendar')}</option>
                 {calendars.map(calendar => (
                   <option key={calendar.id} value={calendar.id}>
-                    {calendar.displayName}{calendars.some(other => other.id !== calendar.id && other.displayName === calendar.displayName) ? ` — ${calendar.href}` : ''}
+                    {calendarLabel(calendar)}{calendars.some(other => other.id !== calendar.id && other.displayName === calendar.displayName) ? ` — ${calendar.href}` : ''}
                   </option>
                 ))}
               </select>
@@ -155,7 +157,7 @@ export function IcsImportDialog({ calendars, sessionId, onClose }: IcsImportDial
                   <span>{item.componentType === 'VEVENT' ? t('Event') : t('Task')}</span>
                   {item.overrides > 0 && <span>{tn('overrides', item.overrides)}</span>}
                 </div>
-                {'message' in item && item.message && <p className='mt-1 text-xs text-slate-700'>{item.message}</p>}
+                {'message' in item && item.message && <p className='mt-1 text-xs text-slate-700'>{serverText(item.message)}</p>}
               </li>
             ))}
           </ul>

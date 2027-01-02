@@ -4,6 +4,7 @@ import { Repeat } from 'lucide-react';
 import { ApiClientError } from '../../api/client';
 import { useRecurrencePreviewQuery } from '../../api/queries';
 import { parseDateKey } from '../../lib/datetime';
+import { errorText } from '../../lib/errors';
 import { getLocale, t } from '../../lib/i18n';
 import type { MessageKey } from '../../lib/messages';
 import {
@@ -293,7 +294,8 @@ function Preview({ query, timezone, startUtcMs }: {
     <div aria-live='polite' className='rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-2 text-xs text-slate-600'>
       {settled !== key || (!data && !error) ? t('Calculating dates...') : error ? (
         <span className='text-red-700'>
-          {error instanceof ApiClientError && error.status === 400
+          {error instanceof ApiClientError && error.code.startsWith('SPLIT_') ? errorText(error)
+            : error instanceof ApiClientError && error.status === 400
             ? t('This rule is invalid or never occurs.') : t('Could not calculate the dates.')}
         </span>
       ) : data && data.startsUtcMs.length === 0 ? t('No dates match this rule.') : data && (
