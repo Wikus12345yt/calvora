@@ -330,6 +330,8 @@ calvora/
 
 ## Project Roadmap
 
+See the [full project plan](PLAN.local.md) for the Android, web and server backlogs, release checks and proposed milestones through v1.0.
+
 See the [v0.3.0 development checklist](docs/TODO_V0_3.md) for ongoing work and the [v0.2.0 checklist](docs/TODO_V0_2.md) for the latest stable release. Release history is maintained in the [changelog](CHANGELOG.md).
 
 - [x] **Phase 1 — Architecture & Contracts:** Monorepo directory layout, Drizzle SQLite schema, REST API contract, and CalDAV sync + lossless `.ics` design (`docs/ARCHITECTURE_PHASE_1.md`).

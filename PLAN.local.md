@@ -1,0 +1,91 @@
+# Calvora development plan
+
+This is the public, version-controlled backlog for Android, the web app and the server. Checked items are implemented or verified on the development branch, not necessarily released. Future milestones are proposals, not delivery dates. Update the relevant checkboxes and verification notes with each change. Keep credentials, private deployment details and raw test logs out of this file.
+
+**Current baseline:** [v0.2.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.2.0) is stable. [v0.3.0](docs/TODO_V0_3.md) is in development. Android preview versions are independent of server versions. See the [changelog](CHANGELOG.md) for shipped features.
+
+**Next:** test Android dev.3 on a phone, implement opt-in local notifications and background sync, and complete the v0.3 release checks. Keep Calvora lightweight, self-hosted and free of tracking. Preserve third-party iCalendar fields and use conditional writes.
+
+## Native Android — Kotlin and Jetpack Compose
+
+- [x] dev.1: HTTPS sign-in, encrypted session token, 60-day agenda, tasks, event and task editors, English and Polish, light and dark themes.
+- [x] dev.2: month navigation, selected-day creation, CalDAV reminders and conflict review with confirmation. CalDAV reminders alone do not deliver Android notifications.
+- [x] dev.3: daily, weekly, biweekly, monthly and yearly recurrence, count or no end, date previews. Last local check: 35 tests including 8 Compose and 3 Radicale tests, debug build, signature verification and lint (0 errors, 2 warnings). No physical device coverage yet.
+
+### Device testing and distribution
+
+- [ ] Install fresh and upgrade from the previous APK on a physical phone. Test Android 8 and a current Android version, HTTPS login, session restore, sign-out and revoked sessions.
+- [ ] Test small screens, large text, keyboard overlap, rotation, dark mode, TalkBack, Polish and English, touch targets and smooth scrolling.
+- [ ] Verify changes from a second client, recurring edits across DST, exceptions, all-day dates, tasks, conflict cancellation, network loss and draft recovery.
+- [ ] Check compatibility with the stable server and Baïkal. Review lint warnings, CI results and release signing before distributing a production APK. Keep signing keys outside Git.
+
+### dev.4 — alerts and background sync
+
+- [ ] Add opt-in Android notifications, channels and permission handling. Explain denial and provide a settings shortcut. Hide private content on the lock screen by default.
+- [ ] Schedule local reminders from synced events. Handle recurring exceptions, all-day events, timezone changes, reboot and power restrictions. Document delivery limits.
+- [ ] Use WorkManager for periodic sync with connectivity constraints, backoff and manual refresh coordination. Show last successful sync and errors.
+- [ ] Deduplicate alerts, reschedule edits and cancel obsolete work on deletion, account switch, logout or session expiry. Test offline recovery and battery-saving modes.
+
+### dev.5 — everyday use
+
+- [ ] Add hourly day and week views, swipe navigation, search and calendar visibility filters.
+- [ ] Add preferences, default calendars, event duplication and advanced recurrence editing without simplifying unsupported rules.
+- [ ] Improve conflict comparison beyond titles and raw ICS. Keep drafts accessible while reviewing conflicts.
+
+### dev.6 — Android integration
+
+- [ ] Add agenda and task widgets, privacy controls and launcher shortcuts.
+- [ ] Add optional offline reading and multiple isolated accounts. Follow the data protection requirements below.
+
+## v0.3.0 — stabilization and release gates
+
+- [x] Calendar creation and renaming, ICS import preview and export, VALARM editing, foreground web notifications, PL/EN, clock and week preferences, month moves and installable PWA without offline mode.
+- [x] Mobile web bottom navigation, add action, 14-day event agenda and responsive month grid.
+- [x] Regression: rename a five-day daily series from its third occurrence without changing any dates. Default to one occurrence, send changed fields only, confirm series moves and deletions. Preserve DURATION and shift EXDATE, RDATE and recurrence identifiers appropriately.
+- [x] Regression: renaming a task due at 15:30 preserves 15:30. Distinguish DATE from DATE-TIME, allow time editing and only remove the due date explicitly.
+- [x] Regression: a failed task POST (503) preserves the draft; retry creates one item in the tested case. Late success does not erase newer input. Warn before discarding event edits.
+- [x] Basic upgrade from v0.2 on the same test volume: session, stored data and remote writes verified. Earlier incorrect dates are not repaired automatically.
+- [ ] Extend coverage for series converted between timed and all-day, RDATE, moved exceptions, timezones, alarms and unknown properties. Show example dates before destructive series changes.
+- [ ] Protect unsaved task edits and in-flight writes across navigation, logout and failed requests. Verify focus, keyboard dismissal, retries after ambiguous network failures and account isolation.
+- [ ] Reproduce the original series, due-time and draft issues separately on v0.2.0. If confirmed and v0.3 is delayed, evaluate a v0.2.1 patch.
+- [ ] Fix narrow-screen timezone truncation. Verify PL/EN layouts, real phone PWA installation and mobile browser behavior.
+- [ ] Repeat upgrade on a disposable copy with the same application secret. Verify conflicts, exceptions, first sync, SQLite integrity and rollback from backup. Never modify production volumes during testing.
+- [ ] Verify AMD64 and ARM64 images on hardware or approved emulation. Record the platform; check health, non-root execution, manifest, sign-in, sync, writes and restart against Radicale and Baïkal.
+- [ ] Run type checks, builds, unit tests, live integrations, Chromium E2E, Android checks and production dependency audit on the final revision. Review the diff, CI and untested cases.
+- [ ] Obtain explicit release approval before merging to main, tagging or moving latest. Update versions, README, changelog, upgrade instructions and checklist. Recheck CI after merge.
+- [ ] Publish GitHub release notes and verify tag CI, public GHCR 0.3.0 and latest digests, both architectures and startup. Record results and remove only disposable QA resources.
+
+## v0.4.0 — everyday productivity
+
+- [ ] Confirm scope and create a focused release checklist in docs. Keep this plan as the cross-platform roadmap.
+- [ ] Extend Agenda with overdue and current tasks, day groups, week navigation, quick completion, scheduling without dragging and shortcut A.
+- [ ] Improve touch navigation, gestures and PWA install guidance where supported.
+- [ ] Compare title, times, location and description side by side, with optional ICS details. Support local, remote, keep both and remote deletion. Add ETag-safe undo for deleted tasks and events.
+- [ ] Build a graphical recurrence editor: intervals, weekdays, last Friday, first working day, count, end date, no end, five-date preview and this-and-following edits. Preserve unfamiliar rules.
+- [ ] Duplicate events, copy/paste and move between calendars. Confirm the target write before deleting the source and recover from partial failure.
+- [ ] Calendar ordering, groups, separate event/task defaults, show-only and permissions. Consider deletion only with explicit approval, export and confirmation.
+- [ ] Task overdue view, sorting, priority, categories, labels, completion percentage and reminders. Evaluate subtasks and optional Kanban.
+- [ ] Search by calendar, date, type, status and overdue state. Add relevance/date sorting, pagination beyond 30 results and next occurrence in range. Consider calendar:, after:, type: and status: operators.
+- [ ] Default reminders, 5/10/30-minute snooze, notification history and translated server errors.
+
+## v0.5.0 — reliability, privacy and self-hosting
+
+- [ ] Reconcile export (16 MiB / 10,000 resources) with import (256 KiB / 100 UIDs). Add compatible chunks, ZIP, progress, resume and reports for unsupported or oversized entries. Keep series, exceptions and timezones together. Test export/import round trips.
+- [ ] Separate logout from deleting local account data and credentials. Warn about conflicts, revoke sessions and preserve remote data. List devices and support remote sign-out.
+- [ ] Production HTTPS, optional read-only mode, configurable throttling, explicit trusted proxies, search privacy in URLs and logs, documented secret rotation.
+- [ ] Per-calendar sync diagnostics, visible version and optional privacy-safe Prometheus metrics. Evaluate opt-in ntfy/Gotify with server scheduling and content controls.
+- [ ] GHCR Compose without local builds, Nginx/Caddy/Traefik examples, Raspberry Pi, Synology NAS, Unraid and Portainer guides. Automate SQLite backup, restore and upgrade tests.
+- [ ] Test Nextcloud first, then ownCloud, SOGo, DAViCal and Synology Calendar. Assess iCloud separately. Claim support only with evidence.
+- [ ] Add Firefox and WebKit CI, axe-core, keyboard/focus tests and PL/EN visual regressions across themes and screen sizes. Test external ICS round trips, Europe/US/Asia/Australia timezones, DST and interrupted writes and sync.
+
+## v0.6.0 — planning and offline access
+
+- [ ] Suggest free slots locally without cloud services, using availability, duration, priority and due dates. Allow edits and require confirmation before saving.
+- [ ] Recurring tasks, event templates and multiple CalDAV accounts in one view with explicit write targets and account isolation.
+- [ ] Start with opt-in read-only offline access, freshness indicators, protected storage and device cleanup. Consider offline editing only after designing a durable queue, retries and ETag conflict handling.
+
+## v1.0.0 — production readiness
+
+- [ ] Stable documented API, verified compatibility matrix, migrations, rollback and tested backup restoration.
+- [ ] Benchmark 1,000 / 10,000 / 50,000 events: sync, view loading, search, memory and recurrence expansion. Optimize measured bottlenecks.
+- [ ] Complete accessibility and security audits, administrator and user guides, and final clean-install and upgrade verification.
