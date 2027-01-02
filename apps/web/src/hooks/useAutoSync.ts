@@ -1,3 +1,5 @@
+import { errorText } from '../lib/errors';
+import { t, tn } from '../lib/i18n';
 import { useEffect, useRef } from 'react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import type { ConflictDto, SyncResultDto, TriggerSyncRequest } from '@calvora/shared';
@@ -48,9 +50,9 @@ export function startAutoSync(
       // If the conflict list couldn't refresh, announce an increased total just once.
       unconfirmedConflicts = refreshed.length === count ? 0 : count;
       if (count > 0 && (manual || hasNew)) {
-        showNotice('error', `Sync finished with ${count} conflict(s). Click Conflicts to resolve.`);
+        showNotice('error', tn('sync conflicts', count));
       } else if (manual) {
-        showNotice('info', `Synced ${result.syncedCalendars} calendar(s) (${result.updatedObjects} updated).`);
+        showNotice('info', `${tn('synced calendars', result.syncedCalendars)} (${t('{count} updated', { count: result.updatedObjects })}).`);
       }
     } catch (err) {
       if (!isCurrent()) return;
@@ -59,8 +61,8 @@ export function startAutoSync(
         return;
       }
       if (!manual && !navigator.onLine) return;
-      const message = err instanceof Error ? err.message : 'Unexpected error occurred.';
-      if (manual || message !== lastError) showNotice('error', `Sync failed: ${message}`);
+      const message = errorText(err);
+      if (manual || message !== lastError) showNotice('error', t('Sync failed: {error}', { error: message }));
       lastError = message;
     } finally {
       lastFinished = Date.now();

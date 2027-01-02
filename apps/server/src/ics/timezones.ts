@@ -23,7 +23,8 @@ function getZonedFormatter(timeZone: string): Intl.DateTimeFormat {
 export function isValidIanaTimezone(tz: string | null | undefined): tz is string {
   if (!tz) return false;
   try {
-    Intl.DateTimeFormat(undefined, { timeZone: tz });
+    // Building a formatter is slow, and expanding a series asks several times for every date.
+    getZonedFormatter(tz);
     return true;
   } catch {
     return false;
@@ -83,25 +84,6 @@ export function zonedWallClockToUtcMs(parts: WallClockParts, timeZone: string): 
   return guessUtc - offset2;
 }
 
-export function registerVTimezones(vcalendar: ICAL.Component): Set<string> {
-  const registered = new Set<string>();
-  const vtimezones = vcalendar.getAllSubcomponents('vtimezone');
-  for (const vtz of vtimezones) {
-    const tzid = vtz.getFirstPropertyValue('tzid');
-    if (typeof tzid === 'string' && tzid.length > 0) {
-      registered.add(tzid);
-      if (!ICAL.TimezoneService.has(tzid)) {
-        try {
-          ICAL.TimezoneService.register(new ICAL.Timezone(vtz), tzid);
-        } catch {
-          // Fallback to Intl IANA offset calculation
-        }
-      }
-    }
-  }
-  return registered;
-}
-
 export function extractPropTimezone(prop: ICAL.Property | null): string | null {
   if (!prop) return null;
   const tzid = prop.getParameter('tzid');
@@ -146,13 +128,10 @@ export function icalTimeToUtcMs(
     );
   }
 
-  if (rawTzid && ICAL.TimezoneService.has(rawTzid)) {
-    const zone = ICAL.TimezoneService.get(rawTzid);
-    if (zone) {
-      const cloned = time.clone();
-      cloned.zone = zone;
-      return cloned.toJSDate().getTime();
-    }
+  // ical.js resolves embedded VTIMEZONE definitions from the owning VCALENDAR.
+  // Never reuse another resource's definition through the process-wide registry.
+  if (rawTzid && rawTzid !== 'floating' && time.zone?.tzid === rawTzid) {
+    return time.toJSDate().getTime();
   }
 
   if (isValidIanaTimezone(fallbackTz) && fallbackTz !== 'UTC') {
@@ -254,7 +233,6 @@ export function setIcalDateProperty(
       day: d.getUTCDate(),
       isDate: true,
     });
-    prop.setParameter('value', 'DATE');
     prop.setValue(time);
     component.addProperty(prop);
     return;

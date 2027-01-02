@@ -20,10 +20,13 @@ import {
   type TodoRow,
 } from '../db/schema.js';
 import { CaldavPreconditionError } from '../caldav/errors.js';
+import { readTodoReminders } from '../ics/alarms.js';
 import { createTodoIcs, mutateTodoIcs } from '../ics/mutator.js';
+import { dueIsDate } from '../ics/parser.js';
 import { createClientForAccount } from './sync.service.js';
 import { markObjectConflict, upsertCalendarObjectWithProjection } from './projection.js';
 import { createEvent, type ServiceClientOptions } from './event.service.js';
+import { offerUndo } from './undo.service.js';
 import { EtagConflictError, NotFoundError, ValidationError } from './errors.js';
 
 function buildObjectHref(calendarHref: string, uid: string): string {
@@ -43,7 +46,7 @@ function assertCalendarOwnership(db: Db, accountId: string, calendarId: string):
   return cal;
 }
 
-function toTodoDto(row: TodoRow, etag: string | null, syncStatus: string): TodoDto {
+function toTodoDto(row: TodoRow, etag: string | null, syncStatus: string, rawIcs: string): TodoDto {
   let categories: string[] = [];
   try {
     const parsed = JSON.parse(row.categoriesJson ?? '[]') as unknown;
@@ -65,10 +68,12 @@ function toTodoDto(row: TodoRow, etag: string | null, syncStatus: string): TodoD
     percentComplete: row.percentComplete,
     due: row.dueAtUtc !== null ? new Date(row.dueAtUtc).toISOString() : null,
     dueAtUtc: row.dueAtUtc,
+    dueIsAllDay: row.dueAtUtc !== null && dueIsDate(rawIcs),
     dtstartUtc: row.dtstartUtc,
     completedAtUtc: row.completedAtUtc,
     estimatedMinutes: row.estimatedMinutes ?? 30,
     categories,
+    ...readTodoReminders(rawIcs),
   };
 }
 
@@ -97,6 +102,7 @@ export function listTodos(db: Db, accountId: string, query: ListTodosQuery): Tod
       todo: todos,
       etag: calendarObjects.etag,
       syncStatus: calendarObjects.syncStatus,
+      rawIcs: calendarObjects.rawIcs,
     })
     .from(todos)
     .innerJoin(calendarObjects, eq(todos.objectId, calendarObjects.id))
@@ -113,7 +119,7 @@ export function listTodos(db: Db, accountId: string, query: ListTodosQuery): Tod
       if (effectiveStatus === 'open') return r.todo.status !== 'COMPLETED' && r.todo.status !== 'CANCELLED';
       return r.todo.status === effectiveStatus;
     })
-    .map((r) => toTodoDto(r.todo, r.etag, r.syncStatus));
+    .map((r) => toTodoDto(r.todo, r.etag, r.syncStatus, r.rawIcs));
 }
 
 export async function createTodo(
@@ -126,7 +132,20 @@ export async function createTodo(
   if (calendar.readOnly) {
     throw new ValidationError('Calendar is read-only');
   }
-  const uid = crypto.randomUUID();
+  // Same session draft and payload retry the same conditional CalDAV create.
+  // Never overwrite an existing resource, even if a previous PUT lost its response.
+  const uid = input.requestId
+    ? crypto.createHash('sha256').update(JSON.stringify([account.id, input])).digest('hex')
+    : crypto.randomUUID();
+  if (input.requestId) {
+    const existing = db.select({ todo: todos, object: calendarObjects }).from(todos)
+      .innerJoin(calendarObjects, eq(todos.objectId, calendarObjects.id))
+      .where(and(eq(todos.calendarId, calendar.id), eq(todos.uid, uid))).get();
+    if (existing) {
+      const { todo, object } = existing;
+      return toTodoDto(todo, object.etag, object.syncStatus, object.rawIcs);
+    }
+  }
   const rawIcs = createTodoIcs({
     uid,
     summary: input.summary,
@@ -134,8 +153,10 @@ export async function createTodo(
     status: input.status,
     priority: input.priority,
     due: input.due ?? null,
+    dueIsAllDay: input.dueIsAllDay,
     estimatedMinutes: input.estimatedMinutes,
     categories: input.categories,
+    reminderMinutes: input.reminderMinutes,
   });
 
   const href = buildObjectHref(calendar.href, uid);
@@ -161,7 +182,7 @@ export async function createTodo(
   });
 
   const row = db.select().from(todos).where(eq(todos.objectId, stored.objectId)).get()!;
-  return toTodoDto(row, stored.etag, 'synced');
+  return toTodoDto(row, stored.etag, 'synced', rawIcs);
 }
 
 export async function updateTodo(
@@ -192,8 +213,10 @@ export async function updateTodo(
     priority: input.priority,
     percentComplete: input.percentComplete,
     due: input.due,
+    dueIsAllDay: input.dueIsAllDay,
     estimatedMinutes: input.estimatedMinutes,
     categories: input.categories,
+    reminderMinutes: input.reminderMinutes,
   });
 
   const expectedEtag = input.etag ?? obj.etag;
@@ -254,7 +277,7 @@ export async function updateTodo(
   });
 
   const row = db.select().from(todos).where(eq(todos.objectId, stored.objectId)).get()!;
-  return toTodoDto(row, stored.etag, 'synced');
+  return toTodoDto(row, stored.etag, 'synced', updatedIcs);
 }
 
 export async function deleteTodo(
@@ -263,7 +286,7 @@ export async function deleteTodo(
   uid: string,
   query: DeleteTodoQuery,
   options: ServiceClientOptions,
-): Promise<{ deleted: true; uid: string }> {
+): Promise<{ deleted: true; uid: string; undoToken?: string }> {
   const calendar = assertCalendarOwnership(db, account.id, query.calendarId);
   if (calendar.readOnly) {
     throw new ValidationError('Calendar is read-only');
@@ -306,7 +329,7 @@ export async function deleteTodo(
   }
 
   db.delete(calendarObjects).where(eq(calendarObjects.id, obj.id)).run();
-  return { deleted: true, uid };
+  return { deleted: true, uid, ...offerUndo(db, account.id, obj, expectedEtag, null) };
 }
 
 export async function timeBlockTodo(
@@ -332,6 +355,7 @@ export async function timeBlockTodo(
       todo: todos,
       etag: calendarObjects.etag,
       syncStatus: calendarObjects.syncStatus,
+      rawIcs: calendarObjects.rawIcs,
     })
     .from(todos)
     .innerJoin(calendarObjects, eq(todos.objectId, calendarObjects.id))
@@ -376,6 +400,6 @@ export async function timeBlockTodo(
       etag: created.etag,
     },
     occurrence,
-    todo: toTodoDto(todoRow.todo, todoRow.etag, todoRow.syncStatus),
+    todo: toTodoDto(todoRow.todo, todoRow.etag, todoRow.syncStatus, todoRow.rawIcs),
   };
 }

@@ -86,11 +86,12 @@ export function normalizeCalendarColor(raw: string | null): string {
   return '#3b82f6';
 }
 
-export function parseMultistatus(xml: string): {
+export function parseMultistatus(xml: string, { strict = false } = {}): {
   responses: DavResponse[];
   syncToken: string | null;
 } {
-  const parsed = xmlParser.parse(xml) as Record<string, unknown>;
+  // Reads tolerate older DAV servers. A write needs well-formed XML and explicit statuses.
+  const parsed = xmlParser.parse(xml, strict) as Record<string, unknown>;
   const multistatus = parsed['multistatus'] as Record<string, unknown> | undefined;
   if (!multistatus) {
     return { responses: [], syncToken: null };
@@ -103,17 +104,22 @@ export function parseMultistatus(xml: string): {
 
   for (const item of rawResponses) {
     const href = extractText(item['href']);
+    if (strict && !href) throw new Error('Missing DAV response href');
     if (!href) continue;
 
     const statusCode = parseHttpStatus(extractText(item['status']));
+    if (strict && item['status'] !== undefined && statusCode === null) {
+      throw new Error('Invalid DAV response status');
+    }
     const rawPropstats = toArray(
       item['propstat'] as Record<string, unknown> | Record<string, unknown>[],
     );
     const propstats: DavPropstat[] = [];
     for (const ps of rawPropstats) {
-      const psStatus = parseHttpStatus(extractText(ps['status'])) ?? 200;
+      const psStatus = parseHttpStatus(extractText(ps['status']));
+      if (strict && psStatus === null) throw new Error('Missing or invalid DAV property status');
       const prop = (ps['prop'] as Record<string, unknown> | undefined) ?? {};
-      propstats.push({ statusCode: psStatus, prop });
+      propstats.push({ statusCode: psStatus ?? 200, prop });
     }
     responses.push({ href, statusCode, propstats });
   }

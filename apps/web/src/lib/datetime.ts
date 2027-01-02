@@ -1,3 +1,5 @@
+import { getLanguage, getLocale, t } from './i18n';
+
 export interface ZonedDateParts {
   year: number;
   month: number;
@@ -7,6 +9,12 @@ export interface ZonedDateParts {
   second: number;
   weekday: number; // 0=Mon .. 6=Sun
 }
+
+export type WeekStart = 0 | 5 | 6; // Monday, Saturday or Sunday, numbered like ZonedDateParts.weekday
+/** Agenda exists only in the browser; the server stores the other three as the default view. */
+export type AppView = 'day' | 'week' | 'month' | 'agenda';
+export const AGENDA_DAYS = 14;
+export type TimeFormat = '24h' | '12h';
 
 export const COMMON_TIMEZONES: readonly string[] = [
   'UTC',
@@ -198,22 +206,26 @@ export function getWeekdayForDateKey(dateKey: string): number {
   return (jsDay + 6) % 7;
 }
 
-export function getStartOfWeekDateKey(dateKey: string): string {
-  return addDaysToDateKey(dateKey, -getWeekdayForDateKey(dateKey));
+function daysSinceWeekStart(dateKey: string, weekStart: WeekStart): number {
+  return (getWeekdayForDateKey(dateKey) - weekStart + 7) % 7;
 }
 
-export function getWeekDateKeys(anchorDateKey: string): string[] {
-  const monday = getStartOfWeekDateKey(anchorDateKey);
-  return Array.from({ length: 7 }, (_, i) => addDaysToDateKey(monday, i));
+export function getStartOfWeekDateKey(dateKey: string, weekStart: WeekStart = 0): string {
+  return addDaysToDateKey(dateKey, -daysSinceWeekStart(dateKey, weekStart));
 }
 
-export function getMonthGridDateKeys(anchorDateKey: string): string[] {
+export function getWeekDateKeys(anchorDateKey: string, weekStart: WeekStart = 0): string[] {
+  const firstDay = getStartOfWeekDateKey(anchorDateKey, weekStart);
+  return Array.from({ length: 7 }, (_, i) => addDaysToDateKey(firstDay, i));
+}
+
+export function getMonthGridDateKeys(anchorDateKey: string, weekStart: WeekStart = 0): string[] {
   const { year, month } = parseDateKey(anchorDateKey);
   const firstOfMonth = formatDateKey(year, month, 1);
-  const gridStart = getStartOfWeekDateKey(firstOfMonth);
+  const gridStart = getStartOfWeekDateKey(firstOfMonth, weekStart);
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const firstWeekday = getWeekdayForDateKey(firstOfMonth);
-  const totalCells = firstWeekday + daysInMonth > 35 ? 42 : 35;
+  const leadingDays = daysSinceWeekStart(firstOfMonth, weekStart);
+  const totalCells = leadingDays + daysInMonth > 35 ? 42 : 35;
   return Array.from({ length: totalCells }, (_, i) => addDaysToDateKey(gridStart, i));
 }
 
@@ -226,17 +238,30 @@ export function getDayBoundsUtcMs(dateKey: string, timeZone: string): { startMs:
   };
 }
 
+/** All-day events are calendar dates stored as UTC midnights, so they never shift with the display timezone. */
+export function occursOnDay(
+  event: { isAllDay: boolean; startUtcMs: number; endUtcMs: number },
+  dateKey: string,
+  timeZone: string,
+): boolean {
+  const { startMs, endMs } = getDayBoundsUtcMs(dateKey, event.isAllDay ? 'UTC' : timeZone);
+  return event.endUtcMs > startMs && event.startUtcMs < endMs;
+}
+
 export function getViewRange(
-  view: 'day' | 'week' | 'month',
+  view: AppView,
   anchorDateKey: string,
   timeZone: string,
+  weekStart: WeekStart = 0,
 ): { startIso: string; endIso: string; startMs: number; endMs: number; visibleDays: string[] } {
   const visibleDays =
     view === 'day'
       ? [anchorDateKey]
+      : view === 'agenda'
+        ? Array.from({ length: AGENDA_DAYS }, (_, i) => addDaysToDateKey(anchorDateKey, i))
       : view === 'week'
-        ? getWeekDateKeys(anchorDateKey)
-        : getMonthGridDateKeys(anchorDateKey);
+        ? getWeekDateKeys(anchorDateKey, weekStart)
+        : getMonthGridDateKeys(anchorDateKey, weekStart);
 
   const firstKey = visibleDays[0]!;
   const lastKey = visibleDays[visibleDays.length - 1]!;
@@ -252,9 +277,14 @@ export function getViewRange(
   };
 }
 
-export function formatTimeInTimezone(utcMs: number, timeZone: string): string {
+export function formatTimeInTimezone(utcMs: number, timeZone: string, format: TimeFormat = '24h'): string {
   const p = getZonedParts(utcMs, timeZone);
+  if (format === '12h') return `${p.hour % 12 || 12}:${pad2(p.minute)} ${p.hour < 12 ? 'AM' : 'PM'}`;
   return `${pad2(p.hour)}:${pad2(p.minute)}`;
+}
+
+export function formatHourLabel(hour: number, format: TimeFormat): string {
+  return format === '12h' ? `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}` : `${pad2(hour)}:00`;
 }
 
 export function formatDateTimeInputValue(utcMs: number, timeZone: string): string {
@@ -278,14 +308,15 @@ export function dateKeyToStartOfDayIso(dateKey: string, timeZone: string): strin
 }
 
 export function formatHeaderRangeLabel(
-  view: 'day' | 'week' | 'month',
+  view: AppView,
   anchorDateKey: string,
   timeZone: string,
+  weekStart: WeekStart = 0,
 ): string {
   const safeTz = isValidTimezone(timeZone) ? timeZone : 'UTC';
   if (view === 'day') {
     const { startMs } = getDayBoundsUtcMs(anchorDateKey, safeTz);
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat(getLocale(), {
       timeZone: safeTz,
       weekday: 'long',
       month: 'long',
@@ -296,18 +327,23 @@ export function formatHeaderRangeLabel(
   if (view === 'month') {
     const { year, month } = parseDateKey(anchorDateKey);
     const mid = zonedDateTimeToUtcMs(year, month, 15, 12, 0, safeTz);
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat(getLocale(), {
       timeZone: safeTz,
       month: 'long',
       year: 'numeric',
     }).format(new Date(mid));
   }
-  const days = getWeekDateKeys(anchorDateKey);
+  const days = getViewRange(view, anchorDateKey, safeTz, weekStart).visibleDays;
   const f = parseDateKey(days[0]!);
-  const l = parseDateKey(days[6]!);
+  const l = parseDateKey(days[days.length - 1]!);
   const firstMid = zonedDateTimeToUtcMs(f.year, f.month, f.day, 12, 0, safeTz);
   const lastMid = zonedDateTimeToUtcMs(l.year, l.month, l.day, 12, 0, safeTz);
-  const monthFmt = new Intl.DateTimeFormat('en-US', { timeZone: safeTz, month: 'short' });
+  if (getLanguage() === 'pl') {
+    return new Intl.DateTimeFormat('pl-PL', {
+      timeZone: safeTz, day: 'numeric', month: 'short', year: 'numeric',
+    }).formatRange(firstMid, lastMid);
+  }
+  const monthFmt = new Intl.DateTimeFormat(getLocale(), { timeZone: safeTz, month: 'short' });
   const firstMonth = monthFmt.format(new Date(firstMid));
   const lastMonth = monthFmt.format(new Date(lastMid));
 
@@ -323,7 +359,7 @@ export function formatHeaderRangeLabel(
 export function formatShortDayLabel(dateKey: string): { weekday: string; day: number } {
   const { year, month, day } = parseDateKey(dateKey);
   const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  const weekday = new Intl.DateTimeFormat('en-US', {
+  const weekday = new Intl.DateTimeFormat(getLocale(), {
     timeZone: 'UTC',
     weekday: 'short',
   }).format(dt);
@@ -331,15 +367,15 @@ export function formatShortDayLabel(dateKey: string): { weekday: string; day: nu
 }
 
 export function formatRelativeSyncTime(timestampMs: number | null): string {
-  if (!timestampMs) return 'Never synced';
+  if (!timestampMs) return t('Never synced');
   const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
-  if (diffSec < 10) return 'Just now';
-  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 10) return t('Just now');
+  if (diffSec < 60) return t('{count}s ago', { count: diffSec });
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 60) return t('{count}m ago', { count: diffMin });
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return new Date(timestampMs).toLocaleDateString();
+  if (diffHr < 24) return t('{count}h ago', { count: diffHr });
+  return new Date(timestampMs).toLocaleDateString(getLanguage() === 'pl' ? 'pl-PL' : undefined);
 }
 
 export interface PositionedEvent<T> {

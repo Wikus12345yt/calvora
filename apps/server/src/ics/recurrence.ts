@@ -1,11 +1,13 @@
 import ICAL from 'ical.js';
-import type { EventOccurrenceDto, SyncStatus } from '@calvora/shared';
+import { RECURRENCE_PREVIEW_COUNT, type EventOccurrenceDto, type SyncStatus } from '@calvora/shared';
+import { ValidationError } from '../services/errors.js';
+import { readReminders } from './alarms.js';
 import {
   extractPropTimezone,
   formatRecurrenceKey,
   formatUtcMsInTimezone,
+  getWallClockInTimezone,
   icalTimeToUtcMs,
-  registerVTimezones,
 } from './timezones.js';
 
 export interface ExpandEventsParams {
@@ -18,9 +20,48 @@ export interface ExpandEventsParams {
   rangeEndUtcMs: number;
   targetTimezone: string;
   calendarTimezone?: string;
+  /** Stop after this many occurrences. */
+  limit?: number;
 }
 
-const MAX_RECURRENCE_ITERATIONS = 5000;
+export const MAX_RECURRENCE_ITERATIONS = 5000;
+const MAX_RULE_CHECKS = 10_000;
+
+/**
+ * Without a VTIMEZONE, ical.js compares local start times with a UTC UNTIL as if both were UTC.
+ * Expressing UNTIL in the series timezone keeps the last day correct. The component is not saved.
+ */
+export function alignUntil(rule: ICAL.Recur, start: ICAL.Time, timezone: string): void {
+  const until = rule.until;
+  if (!until || until.isDate || start.isDate || until.zone !== ICAL.Timezone.utcTimezone ||
+      start.zone !== ICAL.Timezone.localTimezone) return;
+  const ms = Date.UTC(until.year, until.month - 1, until.day, until.hour, until.minute, until.second);
+  rule.until = ICAL.Time.fromData({ ...getWallClockInTimezone(ms, timezone), isDate: false });
+}
+
+/**
+ * ical.js searches forever for a date that cannot exist (FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30),
+ * so such a rule must be refused before it is saved or expanded.
+ */
+export function assertUsableRule(rule: ICAL.Recur, dtstart: ICAL.Time, timezone: string): void {
+  let usable = false;
+  try {
+    const aligned = rule.clone();
+    alignUntil(aligned, dtstart, timezone);
+    const iterator = aligned.iterator(dtstart) as ICAL.RecurIterator & { check_contracting_rules(): boolean };
+    const check = iterator.check_contracting_rules.bind(iterator);
+    let checks = 0;
+    iterator.check_contracting_rules = () => {
+      if (++checks > MAX_RULE_CHECKS) throw new Error('No occurrences found');
+      return check();
+    };
+    usable = Boolean(iterator.next());
+    for (let i = 0; i < RECURRENCE_PREVIEW_COUNT && iterator.next(); i += 1);
+  } catch {
+    usable = false;
+  }
+  if (!usable) throw new ValidationError('This recurrence rule is invalid or never occurs.');
+}
 
 function getStringProp(comp: ICAL.Component, name: string): string | null {
   const val = comp.getFirstPropertyValue(name);
@@ -29,7 +70,7 @@ function getStringProp(comp: ICAL.Component, name: string): string | null {
   return s.length > 0 ? s : null;
 }
 
-function getDurationMs(
+export function getDurationMs(
   vevent: ICAL.Component,
   startVal: ICAL.Time,
   startUtcMs: number,
@@ -90,11 +131,11 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
     rangeEndUtcMs,
     targetTimezone,
     calendarTimezone = 'UTC',
+    limit = Infinity,
   } = params;
 
   const jcal = ICAL.parse(rawIcs);
   const vcal = new ICAL.Component(jcal);
-  registerVTimezones(vcal);
 
   const vevents = vcal.getAllSubcomponents('vevent');
   if (vevents.length === 0) return [];
@@ -115,6 +156,7 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
   const rruleProp = master.getFirstProperty('rrule');
   const rruleVal = rruleProp?.getFirstValue();
   const rruleString = rruleVal instanceof ICAL.Recur ? rruleVal.toString() : null;
+  if (rruleVal instanceof ICAL.Recur) alignUntil(rruleVal, masterStartVal, masterTz);
   const hasRdate = master.getAllProperties('rdate').length > 0;
   const isRecurring = Boolean(rruleString) || hasRdate || overrides.length > 0;
 
@@ -130,6 +172,20 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
     }
   }
 
+  const series = isRecurring ? {
+    startUtcMs: masterStartUtcMs,
+    endUtcMs: masterStartUtcMs + masterDurationMs,
+    isAllDay: masterStartVal.isDate,
+    timezone: extractPropTimezone(masterDtstartProp),
+  } : undefined;
+  const masterText = {
+    summary: getStringProp(master, 'summary') ?? '',
+    description: getStringProp(master, 'description'),
+    location: getStringProp(master, 'location'),
+    reminderMinutes: readReminders(master).reminderMinutes,
+  };
+
+  let remainingCount: number | undefined;
   const occurrences: EventOccurrenceDto[] = [];
   const emittedOverrideKeys = new Set<string>();
 
@@ -164,8 +220,21 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
       rrule: rruleString,
       linkedTodoUid:
         getStringProp(comp, 'x-calvora-todo-uid') ?? getStringProp(master, 'x-calvora-todo-uid'),
+      ...readReminders(comp),
+      ...(series && { series: {
+        ...series, ...(comp !== master && masterText), ...(remainingCount !== undefined && { remainingCount }),
+      } }),
     };
   };
+
+  // A rule stored by another client may never occur. Show its first date instead of searching forever.
+  if (rruleVal instanceof ICAL.Recur) {
+    try {
+      assertUsableRule(rruleVal, masterStartVal, masterTz);
+    } catch {
+      master.removeProperty('rrule');
+    }
+  }
 
   if (!rruleString && !hasRdate) {
     const endUtcMs = masterStartUtcMs + masterDurationMs;
@@ -184,6 +253,19 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
     return occurrences;
   }
 
+  // ical.js leaves DTSTART out of a series that consists of RDATE only.
+  if (!rruleString && !master.getAllProperties('rdate').some((prop) => prop.getValues().some((value) =>
+    value instanceof ICAL.Time && icalTimeToUtcMs(value, extractPropTimezone(prop), masterTz) === masterStartUtcMs))) {
+    const first = new ICAL.Property('rdate');
+    first.setValue(masterStartVal.clone());
+    master.addProperty(first);
+  }
+
+  const countedRule = master.getFirstPropertyValue('rrule');
+  const counter = countedRule instanceof ICAL.Recur && countedRule.count
+    ? { left: countedRule.count, dates: countedRule.iterator(masterStartVal), next: null as ICAL.Time | null } : null;
+  if (counter) counter.next = counter.dates.next();
+
   const exdateKeys = collectExdateKeys(master, masterTz);
   const expand = new ICAL.RecurExpansion({
     component: master,
@@ -193,15 +275,22 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
   let nextTime: ICAL.Time | null | undefined;
   let guard = 0;
 
-  while (guard < MAX_RECURRENCE_ITERATIONS && (nextTime = expand.next()) != null) {
+  while (occurrences.length < limit && guard < MAX_RECURRENCE_ITERATIONS && (nextTime = expand.next()) != null) {
     guard += 1;
-    const occStartUtcMs = icalTimeToUtcMs(nextTime, masterTz, calendarTimezone);
+    // An RDATE in UTC keeps its own zone in a series with a local start.
+    const occStartUtcMs = icalTimeToUtcMs(nextTime,
+      nextTime.zone === ICAL.Timezone.utcTimezone ? 'UTC' : masterTz, calendarTimezone);
 
     if (occStartUtcMs > rangeEndUtcMs + 86_400_000) {
       break;
     }
 
     const recKey = formatRecurrenceKey(occStartUtcMs, nextTime.isDate);
+    while (counter?.next && counter.next.compare(nextTime) < 0) {
+      counter.next = counter.dates.next();
+      counter.left -= 1;
+    }
+    remainingCount = counter?.next?.compare(nextTime) === 0 ? counter.left : undefined;
 
     if (exdateKeys.has(recKey)) {
       continue;
@@ -241,6 +330,7 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
     }
   }
 
+  remainingCount = undefined;
   for (const [recKey, overrideComp] of overrideMap.entries()) {
     if (emittedOverrideKeys.has(recKey) || exdateKeys.has(recKey)) continue;
     const ovStartProp = overrideComp.getFirstProperty('dtstart');
@@ -259,5 +349,5 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
   }
 
   occurrences.sort((a, b) => a.startUtcMs - b.startUtcMs);
-  return occurrences;
+  return occurrences.slice(0, limit);
 }

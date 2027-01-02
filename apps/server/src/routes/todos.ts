@@ -41,7 +41,7 @@ export function createTodoRoutes(deps: AppDeps): Hono<AppBindings> {
 
   app.patch('/:uid', async (c) => {
     const account = c.get('account');
-    const uid = decodeURIComponent(c.req.param('uid'));
+    const uid = c.req.param('uid');
     const body = await c.req.json();
     const input = UpdateTodoRequestSchema.parse(body);
 
@@ -55,7 +55,7 @@ export function createTodoRoutes(deps: AppDeps): Hono<AppBindings> {
 
   app.delete('/:uid', async (c) => {
     const account = c.get('account');
-    const uid = decodeURIComponent(c.req.param('uid'));
+    const uid = c.req.param('uid');
     const query = DeleteTodoQuerySchema.parse(c.req.query());
 
     const result = await deleteTodo(deps.db, account, uid, query, {
@@ -69,7 +69,7 @@ export function createTodoRoutes(deps: AppDeps): Hono<AppBindings> {
   app.post('/:uid/time-block', async (c) => {
     const account = c.get('account');
     const session = c.get('session');
-    const uid = decodeURIComponent(c.req.param('uid'));
+    const uid = c.req.param('uid');
     const body = await c.req.json();
     const input = TimeBlockTodoRequestSchema.parse(body);
 

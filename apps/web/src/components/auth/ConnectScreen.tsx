@@ -1,8 +1,9 @@
+import { t } from '../../lib/i18n';
 import { useState, type FormEvent } from 'react';
 import { Lock, Server, ShieldCheck, Loader2 } from 'lucide-react';
 import { ThemeToggle } from '../layout/ThemeToggle';
 import { useConnectMutation } from '../../api/queries';
-import { ApiClientError } from '../../api/client';
+import { errorText } from '../../lib/errors';
 import { detectBrowserTimezone, getTimezoneOptions } from '../../lib/datetime';
 
 export function ConnectScreen() {
@@ -24,11 +25,11 @@ export function ConnectScreen() {
     const trimmedUrl = serverUrl.trim();
     const trimmedUser = username.trim();
     if (!trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://')) {
-      setClientError('Server URL must start with http:// or https://');
+      setClientError(t('Server URL must start with http:// or https://'));
       return;
     }
     if (!trimmedUser || !password) {
-      setClientError('Please enter your CalDAV username and password.');
+      setClientError(t('Please enter your CalDAV username and password.'));
       return;
     }
 
@@ -40,12 +41,7 @@ export function ConnectScreen() {
     });
   };
 
-  const serverError =
-    connectMutation.error instanceof ApiClientError
-      ? connectMutation.error.message
-      : connectMutation.error instanceof Error
-        ? connectMutation.error.message
-        : null;
+  const serverError = connectMutation.error && errorText(connectMutation.error);
 
   const displayedError = clientError ?? serverError;
 
@@ -59,7 +55,7 @@ export function ConnectScreen() {
           <img src='/assets/calvora.svg' alt='' width='52' height='52' className='mx-auto mb-3' />
           <h1 className='text-3xl font-semibold tracking-tight text-slate-900'>Calvora</h1>
           <p className='text-sm text-slate-600 mt-1'>
-            Connect your Radicale or Baïkal calendar.
+            {t('Connect your Radicale or Baïkal calendar.')}
           </p>
         </div>
 
@@ -70,7 +66,7 @@ export function ConnectScreen() {
                 htmlFor='caldav-url'
                 className='block text-xs font-medium uppercase tracking-wide text-slate-600 mb-1.5'
               >
-                CalDAV Server URL
+                {t('CalDAV Server URL')}
               </label>
               <div className='relative'>
                 <Server className='w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2' />
@@ -85,7 +81,7 @@ export function ConnectScreen() {
                 />
               </div>
               <p className='text-xs text-slate-500 mt-1'>
-                Enter your CalDAV server address. Calvora will find your calendars.
+                {t('Enter your CalDAV server address. Calvora will find your calendars.')}
               </p>
             </div>
 
@@ -95,7 +91,7 @@ export function ConnectScreen() {
                   htmlFor='caldav-username'
                   className='block text-xs font-medium uppercase tracking-wide text-slate-600 mb-1.5'
                 >
-                  Username
+                  {t('Username')}
                 </label>
                 <input
                   id='caldav-username'
@@ -104,7 +100,7 @@ export function ConnectScreen() {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder='Username'
+                  placeholder={t('Username')}
                   className='w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500'
                 />
               </div>
@@ -114,7 +110,7 @@ export function ConnectScreen() {
                   htmlFor='caldav-password'
                   className='block text-xs font-medium uppercase tracking-wide text-slate-600 mb-1.5'
                 >
-                  Password
+                  {t('Password')}
                 </label>
                 <div className='relative'>
                   <Lock className='w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2' />
@@ -125,7 +121,7 @@ export function ConnectScreen() {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder='Password'
+                    placeholder={t('Password')}
                     className='w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500'
                   />
                 </div>
@@ -137,7 +133,7 @@ export function ConnectScreen() {
                 htmlFor='caldav-timezone'
                 className='block text-xs font-medium uppercase tracking-wide text-slate-600 mb-1.5'
               >
-                Display Timezone
+                {t('Display Timezone')}
               </label>
               <select
                 id='caldav-timezone'
@@ -170,10 +166,10 @@ export function ConnectScreen() {
               {connectMutation.isPending ? (
                 <>
                   <Loader2 className='w-4 h-4 animate-spin' />
-                  Discovering calendars and syncing...
+                  {t('Discovering calendars and syncing...')}
                 </>
               ) : (
-                'Connect CalDAV Account'
+                t('Connect CalDAV Account')
               )}
             </button>
           </form>
@@ -181,7 +177,7 @@ export function ConnectScreen() {
           <div className='mt-5 pt-4 border-t border-slate-100 flex items-start gap-2.5 text-xs text-slate-500'>
             <ShieldCheck className='w-4 h-4 text-emerald-600 shrink-0 mt-0.5' />
             <p>
-              Your CalDAV password is encrypted on your Calvora server. No telemetry or external CDNs.
+              {t('Your CalDAV password is encrypted on your Calvora server. No telemetry or external CDNs.')}
             </p>
           </div>
         </div>

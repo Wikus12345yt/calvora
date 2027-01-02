@@ -25,6 +25,27 @@ export function buildCalendarHomeSetPropfind(): string {
 </d:propfind>`;
 }
 
+export function buildMkCalendar(displayName: string): string {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:set><d:prop>
+    <d:displayname>${escapeXml(displayName)}</d:displayname>
+    <c:supported-calendar-component-set>
+      <c:comp name="VEVENT"/><c:comp name="VTODO"/>
+    </c:supported-calendar-component-set>
+  </d:prop></d:set>
+</c:mkcalendar>`;
+}
+
+export function buildDisplayNamePatch(displayName: string): string {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<d:propertyupdate xmlns:d="DAV:">
+  <d:set><d:prop>
+    <d:displayname>${escapeXml(displayName)}</d:displayname>
+  </d:prop></d:set>
+</d:propertyupdate>`;
+}
+
 export function buildCalendarListPropfind(): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:apple="http://apple.com/ns/ical/">

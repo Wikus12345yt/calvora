@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
   CalendarDto,
@@ -16,10 +17,22 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { dateKeyToStartOfDayIso, formatDateKey, getZonedParts } from '../../lib/datetime';
+import { formatTimeInTimezone, getZonedParts, parseDateKey, zonedDateTimeToUtcMs } from '../../lib/datetime';
+import { useDisplayPreferences } from '../../lib/preferences';
+import { reminderDefaults } from '../../lib/reminder-defaults';
+import { changedReminders } from '../../lib/reminders';
+import type { ReminderNotifications } from '../../hooks/useReminderNotifications';
+import { ReminderFields } from '../event-modal/ReminderFields';
 import { serializeDraggedTodo, setActiveDraggedTodo, TODO_DRAG_MIME } from '../../lib/dnd';
+import {
+  canScheduleTask, dueFields, formatCategories, isOpenTask, isOverdue, parseCategories, priorityLabel, selectTasks,
+  toggleDonePatch, type TaskFilter, type TaskSort,
+} from '../../lib/tasks';
 
 interface TodoSidebarProps {
+  draft: ReturnType<typeof useTaskDraft>;
+  notifications: ReminderNotifications;
+  isUpdating: boolean;
   focusObjectId: string | null;
   onFocusHandled: () => void;
   todos: TodoDto[];
@@ -28,21 +41,77 @@ interface TodoSidebarProps {
   isLoading: boolean;
   isCreating: boolean;
   hasTimeGrid: boolean;
-  onCreateTodo: (payload: CreateTodoRequest) => void;
-  onUpdateTodo: (uid: string, payload: UpdateTodoRequest) => void;
+  onCreateTodo: (payload: CreateTodoRequest, onSuccess: () => void) => void;
+  onUpdateTodo: (uid: string, payload: UpdateTodoRequest, onSuccess?: () => void) => void;
   onDeleteTodo: (params: { uid: string; calendarId: string; etag: string | null }) => void;
   onQuickTimeBlock: (todo: TodoDto) => void;
 }
 
-type FilterTab = 'open' | 'completed' | 'all';
+const TAB_LABELS = { open: 'Open', overdue: 'Overdue', completed: 'Completed', all: 'All' } as const;
+const EMPTY_LABELS = {
+  open: 'No open tasks.', overdue: 'No overdue tasks.', completed: 'No completed tasks.', all: 'No tasks.',
+} as const;
 
-function formatDueDate(dueAtUtc: number | null, timezone: string): string | null {
-  if (!dueAtUtc) return null;
-  const p = getZonedParts(dueAtUtc, timezone);
-  return formatDateKey(p.year, p.month, p.day);
+function dueFromFields(date: string, time: string, timezone: string, second = 0) {
+  if (!time) return { due: `${date}T00:00:00.000Z`, dueIsAllDay: true };
+  const { year, month, day } = parseDateKey(date);
+  const [hour = 0, minute = 0] = time.split(':').map(Number);
+  return {
+    due: new Date(zonedDateTimeToUtcMs(year, month, day, hour, minute, timezone, second)).toISOString(),
+    dueIsAllDay: false,
+  };
+}
+
+function changedDue(date: string, time: string, todo: TodoDto, timezone: string): Pick<UpdateTodoRequest, 'due' | 'dueIsAllDay'> {
+  const original = dueFields(todo, timezone);
+  if (date === original.date && (!date || time === original.time)) return {};
+  if (!date) return { due: null };
+  const second = time === original.time && todo.dueAtUtc !== null ? getZonedParts(todo.dueAtUtc, timezone).second : 0;
+  return dueFromFields(date, time, timezone, second);
+}
+
+// Owned by the session-keyed workspace, so closing the drawer or resizing keeps drafts.
+export function useTaskDraft(timezone: string) {
+  const requestId = useRef<string | null>(null);
+  const [filter, setFilter] = useState<TaskFilter>('open');
+  const [sort, setSort] = useState<TaskSort>('due');
+  const [newSummary, setNewSummary] = useState('');
+  const [selectedCalId, setSelectedCalId] = useState('');
+  const [newEstimate, setNewEstimate] = useState(30);
+  const [newDueDate, setNewDueDate] = useState('');
+  const [newDueTime, setNewDueTime] = useState('');
+  // Null until edited, so an untouched form shows the current defaults.
+  const [newReminders, setNewReminders] = useState<number[] | null>(null);
+  const [editingTodo, setEditingTodo] = useState<TodoDto | null>(null);
+  const [editSummary, setEditSummary] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editDueTime, setEditDueTime] = useState('');
+  const [editEstimate, setEditEstimate] = useState(30);
+  const [editPriority, setEditPriority] = useState(0);
+  const [editPercent, setEditPercent] = useState(0);
+  const [editCategories, setEditCategories] = useState('');
+  const [editReminders, setEditReminders] = useState<number[]>([]);
+
+  const due = editingTodo && dueFields(editingTodo, timezone);
+  const dirtyEdit = !!editingTodo && (editSummary !== editingTodo.summary ||
+    editDescription !== (editingTodo.description ?? '') || editDueDate !== due?.date ||
+    editDueTime !== due?.time || editEstimate !== (editingTodo.estimatedMinutes || 30) ||
+    editPriority !== editingTodo.priority || editPercent !== editingTodo.percentComplete ||
+    editCategories !== formatCategories(editingTodo.categories) ||
+    changedReminders(editingTodo.reminderMinutes, editReminders) !== undefined);
+  return { requestId, dirtyEdit, filter, setFilter, sort, setSort, newSummary, setNewSummary,
+    selectedCalId, setSelectedCalId, newEstimate, setNewEstimate, newDueDate, setNewDueDate,
+    newDueTime, setNewDueTime, newReminders, setNewReminders, editingTodo, setEditingTodo,
+    editSummary, setEditSummary, editDescription, setEditDescription, editDueDate, setEditDueDate,
+    editDueTime, setEditDueTime, editEstimate, setEditEstimate, editPriority, setEditPriority,
+    editPercent, setEditPercent, editCategories, setEditCategories, editReminders, setEditReminders };
 }
 
 export function TodoSidebar({
+  draft,
+  notifications,
+  isUpdating,
   focusObjectId,
   onFocusHandled,
   todos,
@@ -66,35 +135,21 @@ export function TodoSidebar({
   );
 
   const focusedRow = useRef<HTMLDivElement>(null);
-  const [filter, setFilter] = useState<FilterTab>('open');
-  const [newSummary, setNewSummary] = useState('');
-  const [selectedCalId, setSelectedCalId] = useState('');
-  const [newEstimate, setNewEstimate] = useState(30);
-  const [editingUid, setEditingUid] = useState<string | null>(null);
-  const [editSummary, setEditSummary] = useState('');
-  const [editDescription, setEditDescription] = useState('');
-  const [editDueDate, setEditDueDate] = useState('');
-  const [editEstimate, setEditEstimate] = useState(30);
+  const { timeFormat } = useDisplayPreferences();
+  const { filter, setFilter, sort, setSort, newSummary, setNewSummary,
+    selectedCalId, setSelectedCalId, newEstimate, setNewEstimate, newDueDate, setNewDueDate,
+    newDueTime, setNewDueTime, newReminders, setNewReminders, editingTodo, setEditingTodo,
+    editSummary, setEditSummary, editDescription, setEditDescription, editDueDate, setEditDueDate,
+    editDueTime, setEditDueTime, editEstimate, setEditEstimate, editPriority, setEditPriority,
+    editPercent, setEditPercent, editCategories, setEditCategories, editReminders, setEditReminders } = draft;
+  const defaultReminders = reminderDefaults.use(notifications.accountId).task;
+  const remindersToAdd = newReminders ?? defaultReminders;
 
-  const activeCalendarId = selectedCalId || todoCalendars[0]?.id || '';
+  const activeCalendarId = (todoCalendars.find((c) => c.id === selectedCalId) ?? todoCalendars[0])?.id ?? '';
 
-  const filteredTodos = useMemo(() => {
-    return todos
-      .filter((t) => {
-        if (filter === 'open') return t.status !== 'COMPLETED' && t.status !== 'CANCELLED';
-        if (filter === 'completed') return t.status === 'COMPLETED';
-        return true;
-      })
-      .sort((a, b) => {
-        const aDone = a.status === 'COMPLETED' ? 1 : 0;
-        const bDone = b.status === 'COMPLETED' ? 1 : 0;
-        if (aDone !== bDone) return aDone - bDone;
-        if (a.dueAtUtc && b.dueAtUtc) return a.dueAtUtc - b.dueAtUtc;
-        if (a.dueAtUtc) return -1;
-        if (b.dueAtUtc) return 1;
-        return a.summary.localeCompare(b.summary);
-      });
-  }, [todos, filter]);
+  const now = Math.floor(Date.now() / 60_000) * 60_000;
+  const filteredTodos = useMemo(
+    () => selectTasks(todos, filter, sort, timezone, now), [todos, filter, sort, timezone, now]);
 
   useEffect(() => {
     if (!focusObjectId || isLoading) return;
@@ -112,68 +167,91 @@ export function TodoSidebar({
   }, [focusObjectId, filter, isLoading, onFocusHandled]);
 
   const openCount = useMemo(
-    () => todos.filter((t) => t.status !== 'COMPLETED' && t.status !== 'CANCELLED').length,
+    () => todos.filter(isOpenTask).length,
     [todos],
   );
 
   const handleAdd = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = newSummary.trim();
-    if (!trimmed || !activeCalendarId) return;
+    if (isCreating || !trimmed || !activeCalendarId) return;
+    draft.requestId.current ??= Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      byte => byte.toString(16).padStart(2, '0')).join('');
     onCreateTodo({
+      requestId: draft.requestId.current,
       calendarId: activeCalendarId,
       summary: trimmed,
       status: 'NEEDS-ACTION',
       priority: 0,
       estimatedMinutes: newEstimate,
+      ...(newDueDate ? { ...dueFromFields(newDueDate, newDueTime, timezone), reminderMinutes: remindersToAdd } : {}),
+    }, () => {
+      draft.requestId.current = null;
+      setNewSummary(current => current === newSummary ? '' : current);
+      setNewDueDate(current => current === newDueDate ? '' : current);
+      setNewDueTime(current => current === newDueTime ? '' : current);
+      setNewReminders(current => current === newReminders ? null : current);
     });
-    setNewSummary('');
   };
 
   const handleToggleDone = (todo: TodoDto) => {
-    const nextDone = todo.status !== 'COMPLETED';
-    onUpdateTodo(todo.uid, {
-      calendarId: todo.calendarId,
-      etag: todo.etag,
-      status: nextDone ? 'COMPLETED' : 'NEEDS-ACTION',
-      percentComplete: nextDone ? 100 : 0,
-    });
+    onUpdateTodo(todo.uid, toggleDonePatch(todo));
   };
 
   const startEditing = (todo: TodoDto) => {
-    setEditingUid(todo.uid);
+    if (isUpdating || (draft.dirtyEdit && !window.confirm(t('Discard unsaved changes?')))) return;
+    setEditingTodo(todo);
     setEditSummary(todo.summary);
     setEditDescription(todo.description ?? '');
-    setEditDueDate(formatDueDate(todo.dueAtUtc, timezone) ?? '');
+    const due = dueFields(todo, timezone);
+    setEditDueDate(due.date);
+    setEditDueTime(due.time);
     setEditEstimate(todo.estimatedMinutes || 30);
+    setEditPriority(todo.priority);
+    setEditPercent(todo.percentComplete);
+    setEditCategories(formatCategories(todo.categories));
+    setEditReminders(todo.reminderMinutes);
   };
 
   const saveEdit = (todo: TodoDto) => {
     const trimmed = editSummary.trim();
-    if (!trimmed) return;
+    if (!trimmed || isUpdating) return;
     onUpdateTodo(todo.uid, {
       calendarId: todo.calendarId,
       etag: todo.etag,
-      summary: trimmed,
-      description: editDescription.trim() ? editDescription.trim() : null,
-      due: editDueDate ? dateKeyToStartOfDayIso(editDueDate, timezone) : null,
-      estimatedMinutes: Math.max(5, Math.min(1440, editEstimate)),
-    });
-    setEditingUid(null);
+      summary: editSummary === todo.summary ? undefined : trimmed,
+      description: editDescription === (todo.description ?? '') ? undefined : editDescription.trim() || null,
+      ...changedDue(editDueDate, editDueTime, todo, timezone),
+      estimatedMinutes: editEstimate === todo.estimatedMinutes ? undefined : Math.max(5, Math.min(1440, editEstimate)),
+      priority: editPriority === todo.priority ? undefined : editPriority,
+      percentComplete: editPercent === todo.percentComplete ? undefined
+        : Math.round(Math.max(0, Math.min(100, editPercent))),
+      categories: editCategories === formatCategories(todo.categories) ? undefined : parseCategories(editCategories),
+      reminderMinutes: editDueDate ? changedReminders(todo.reminderMinutes, editReminders) : undefined,
+    }, () => setEditingTodo(current => current === todo ? null : current));
   };
 
   return (
-    <aside aria-label='Task list' className='w-full xl:w-80 border-l border-slate-200 bg-slate-50/70 flex flex-col flex-1 xl:flex-none min-h-0'>
-      <div className='px-4 py-3 border-b border-slate-200 bg-white flex items-center justify-between'>
-        <div>
-          <h2 className='text-sm font-semibold text-slate-900'>Tasks (VTODO)</h2>
-          <p className='text-[11px] text-slate-500'>{openCount} open</p>
+    <aside aria-label={t('Task list')} className='w-full xl:w-80 border-l border-slate-200 bg-slate-50/70 flex flex-col flex-1 xl:flex-none min-h-0'>
+      <div className='px-4 py-3 border-b border-slate-200 bg-white space-y-2'>
+        <div className='flex items-center justify-between gap-2'>
+          <div>
+            <h2 className='text-sm font-semibold text-slate-900'>{t('Tasks (VTODO)')}</h2>
+            <p className='text-[11px] text-slate-500'>{t('{count} open', { count: openCount })}</p>
+          </div>
+          <select aria-label={t('Sort tasks')} value={sort} onChange={(e) => setSort(e.target.value as TaskSort)}
+            className='min-w-0 px-2 py-1 rounded-md border border-slate-200 text-[11px] text-slate-700'>
+            <option value='due'>{t('Due date')}</option>
+            <option value='priority'>{t('Priority')}</option>
+            <option value='title'>{t('Title')}</option>
+          </select>
         </div>
-        <div className='inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]'>
-          {(['open', 'completed', 'all'] as const).map((tab) => (
+        <div className='flex justify-between rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]'>
+          {(['open', 'overdue', 'completed', 'all'] as const).map((tab) => (
             <button
               key={tab}
               type='button'
+              aria-pressed={filter === tab}
               onClick={() => setFilter(tab)}
               className={
                 filter === tab
@@ -181,7 +259,7 @@ export function TodoSidebar({
                   : 'px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-800 capitalize'
               }
             >
-              {tab}
+              {t(TAB_LABELS[tab])}
             </button>
           ))}
         </div>
@@ -194,13 +272,13 @@ export function TodoSidebar({
               type='text'
               value={newSummary}
               onChange={(e) => setNewSummary(e.target.value)}
-              placeholder='Add a task...'
+              placeholder={t('Add a task...')}
               className='flex-1 min-w-0 px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
             />
             <button
               type='submit'
               disabled={isCreating || !newSummary.trim()}
-              aria-label='Add task'
+              aria-label={t('Add task')}
               className='px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-xs font-medium inline-flex items-center'
             >
               {isCreating ? (
@@ -213,6 +291,7 @@ export function TodoSidebar({
           <div className='flex items-center gap-2 text-xs'>
             {todoCalendars.length > 1 && (
               <select
+                aria-label={t('Task calendar')}
                 value={activeCalendarId}
                 onChange={(e) => setSelectedCalId(e.target.value)}
                 className='flex-1 min-w-0 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 text-[11px] text-slate-700'
@@ -240,10 +319,33 @@ export function TodoSidebar({
               </select>
             </label>
           </div>
+          <div className='grid grid-cols-2 gap-1.5'>
+            <input
+              type='date'
+              max='9999-12-31'
+              aria-label={t('Deadline of the new task')}
+              title={t('Deadline of the new task')}
+              value={newDueDate}
+              onChange={(e) => setNewDueDate(e.target.value)}
+              className='min-w-0 px-2 py-1 text-[11px] rounded border border-slate-300'
+            />
+            <input
+              type='time'
+              aria-label={t('Deadline hour of the new task')}
+              title={t('Deadline hour of the new task')}
+              value={newDueTime}
+              disabled={!newDueDate}
+              onChange={(e) => setNewDueTime(e.target.value)}
+              className='min-w-0 px-2 py-1 text-[11px] rounded border border-slate-300 disabled:opacity-50'
+            />
+          </div>
+          {newDueDate && (
+            <ReminderFields task label={t('Reminders of the new task')} value={remindersToAdd} onChange={setNewReminders} />
+          )}
         </form>
       ) : (
         <div className='p-3 border-b border-slate-200 bg-amber-50 text-xs text-amber-800'>
-          No writable VTODO calendar discovered on this server.
+          {t('No writable VTODO calendar discovered on this server.')}
         </div>
       )}
 
@@ -251,22 +353,23 @@ export function TodoSidebar({
         {isLoading && todos.length === 0 ? (
           <div className='py-8 flex items-center justify-center text-xs text-slate-400 gap-2'>
             <Loader2 className='w-4 h-4 animate-spin' />
-            Loading tasks...
+            {t('Loading tasks...')}
           </div>
         ) : filteredTodos.length === 0 ? (
           <div className='py-8 text-center text-xs text-slate-400'>
-            No {filter === 'all' ? '' : filter + ' '}tasks.
+            {t(EMPTY_LABELS[filter])}
           </div>
         ) : (
           filteredTodos.map((todo) => {
             const cal = calendarsById.get(todo.calendarId);
             const isDone = todo.status === 'COMPLETED';
             const isReadOnly = Boolean(cal?.readOnly);
-            const dueLabel = formatDueDate(todo.dueAtUtc, timezone);
-            const isEditing = editingUid === todo.uid;
+            const dueLabel = todo.dueAtUtc === null ? null : dueFields(todo, timezone).date +
+              (todo.dueIsAllDay ? '' : ` ${formatTimeInTimezone(todo.dueAtUtc, timezone, timeFormat)}`);
+            const isEditing = editingTodo?.id === todo.id;
             const isPending = todo.syncStatus.startsWith('pending_');
-            const canSchedule = Boolean(cal) && !isReadOnly && !isDone &&
-              todo.status !== 'CANCELLED' && todo.syncStatus === 'synced';
+            const canSchedule = canScheduleTask(todo, cal);
+            const overdue = isOverdue(todo, timezone, now);
             const draggable = hasTimeGrid && canSchedule;
 
             if (isEditing) {
@@ -277,7 +380,9 @@ export function TodoSidebar({
                   tabIndex={-1}
                   className='rounded-xl bg-white border border-brand-300 shadow-sm p-2.5 space-y-2'
                 >
+                  <fieldset disabled={isUpdating} className='min-w-0 space-y-2'>
                   <input
+                    autoFocus
                     type='text'
                     value={editSummary}
                     onChange={(e) => setEditSummary(e.target.value)}
@@ -287,44 +392,103 @@ export function TodoSidebar({
                     rows={2}
                     value={editDescription}
                     onChange={(e) => setEditDescription(e.target.value)}
-                    placeholder='Notes'
+                    placeholder={t('Notes')}
                     className='w-full px-2 py-1 text-xs rounded border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
                   />
                   <div className='grid grid-cols-2 gap-1.5'>
                     <input
                       type='date'
+                      aria-label={t('Due date')}
                       value={editDueDate}
                       onChange={(e) => setEditDueDate(e.target.value)}
-                      className='px-2 py-1 text-[11px] rounded border border-slate-300'
+                      className='min-w-0 px-2 py-1 text-[11px] rounded border border-slate-300'
                     />
                     <input
-                      type='number'
-                      min={5}
-                      max={1440}
-                      step={5}
-                      value={editEstimate}
-                      onChange={(e) => setEditEstimate(Number(e.target.value))}
-                      className='px-2 py-1 text-[11px] rounded border border-slate-300'
-                      title='Estimated minutes'
+                      type='time'
+                      aria-label={t('Due time')}
+                      value={editDueTime}
+                      disabled={!editDueDate}
+                      onChange={(e) => setEditDueTime(e.target.value)}
+                      className='min-w-0 px-2 py-1 text-[11px] rounded border border-slate-300 disabled:opacity-50'
                     />
+                    <label className='min-w-0 text-[11px] text-slate-600'>
+                      {t('Estimated minutes')}
+                      <input
+                        type='number'
+                        min={5}
+                        max={1440}
+                        step={5}
+                        value={editEstimate}
+                        onChange={(e) => setEditEstimate(Number(e.target.value))}
+                        className='w-full px-2 py-1 rounded border border-slate-300'
+                      />
+                    </label>
+                    <label className='min-w-0 text-[11px] text-slate-600'>
+                      {t('Percent complete')}
+                      <input
+                        type='number'
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={editPercent}
+                        onChange={(e) => setEditPercent(Number(e.target.value))}
+                        className='w-full px-2 py-1 rounded border border-slate-300'
+                      />
+                    </label>
+                    <label className='col-span-2 min-w-0 text-[11px] text-slate-600'>
+                      {t('Priority')}
+                      <select
+                        value={editPriority}
+                        onChange={(e) => setEditPriority(Number(e.target.value))}
+                        className='w-full px-2 py-1 rounded border border-slate-300'
+                      >
+                        {/* Keep a level set by another client, such as 3, selectable. */}
+                        {[...new Set([0, 1, 5, 9, editingTodo.priority])].sort((a, b) => a - b).map((level) => (
+                          <option key={level} value={level}>
+                            {t(priorityLabel(level))}{[0, 1, 5, 9].includes(level) ? '' : ` (${level})`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className='col-span-2 min-w-0 text-[11px] text-slate-600'>
+                      {t('Categories, separated by commas')}
+                      <input
+                        type='text'
+                        value={editCategories}
+                        onChange={(e) => setEditCategories(e.target.value)}
+                        className='w-full px-2 py-1 rounded border border-slate-300'
+                      />
+                    </label>
                   </div>
+                  {editDueDate ? (
+                    <ReminderFields task value={editReminders} otherAlarms={editingTodo.otherAlarms}
+                      notifications={notifications} onChange={setEditReminders} />
+                  ) : editingTodo.dueAtUtc !== null && editingTodo.reminderMinutes.length + editingTodo.otherAlarms > 0 && (
+                    <p role='note' className='text-[11px] text-amber-800'>
+                      {t('Removing the due date also deletes the alarms set relative to it.')}
+                    </p>
+                  )}
                   <div className='flex justify-end gap-1.5'>
                     <button
                       type='button'
-                      onClick={() => setEditingUid(null)}
+                      onClick={() => {
+                        if (!draft.dirtyEdit || window.confirm(t('Discard unsaved changes?'))) setEditingTodo(null);
+                      }}
                       className='px-2 py-1 rounded text-[11px] text-slate-600 hover:bg-slate-100 inline-flex items-center gap-1'
                     >
                       <X className='w-3 h-3' />
-                      Cancel
+                      {t('Cancel')}
                     </button>
                     <button
                       type='button'
-                      onClick={() => saveEdit(todo)}
+                      disabled={isPending}
+                      onClick={() => saveEdit(editingTodo)}
                       className='px-2.5 py-1 rounded text-[11px] font-medium bg-brand-600 text-white hover:bg-brand-700'
                     >
-                      Save
+                      {t('Save')}
                     </button>
                   </div>
+                  </fieldset>
                 </div>
               );
             }
@@ -354,15 +518,15 @@ export function TodoSidebar({
               >
                 <div className='flex items-start gap-2'>
                   {draggable && (
-                    <span title='Drag onto the calendar to schedule this task'>
+                    <span title={t('Drag onto the calendar to schedule this task')}>
                       <GripVertical aria-hidden='true' className='w-3.5 h-4 text-slate-400' />
                     </span>
                   )}
                   <button
                     type='button'
-                    disabled={isReadOnly}
+                    disabled={isReadOnly || isUpdating}
                     onClick={() => handleToggleDone(todo)}
-                    aria-label={isDone ? 'Mark task incomplete' : 'Mark task complete'}
+                    aria-label={isDone ? t('Mark task incomplete') : t('Mark task complete')}
                     className={
                       'mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ' +
                       (isDone
@@ -391,16 +555,29 @@ export function TodoSidebar({
                     <div className='mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500'>
                       <span
                         className='inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100'
-                        title='Estimated duration'
+                        title={t('Estimated duration')}
                       >
                         <Clock className='w-2.5 h-2.5' />
                         {todo.estimatedMinutes}m
                       </span>
                       {dueLabel && (
-                        <span className='px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200'>
-                          Due {dueLabel}
+                        <span className={'px-1.5 py-0.5 rounded border ' + (overdue
+                          ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200')}>
+                          {overdue && `${t('Overdue')} · `}{t('Due {date}', { date: dueLabel })}
                         </span>
                       )}
+                      {todo.priority > 0 && (
+                        <span className='px-1.5 py-0.5 rounded bg-slate-100'>
+                          {t('Priority')}: {t(priorityLabel(todo.priority))}
+                        </span>
+                      )}
+                      {todo.percentComplete > 0 && !isDone && (
+                        <span className='px-1.5 py-0.5 rounded bg-slate-100'>{todo.percentComplete}%</span>
+                      )}
+                      {todo.categories.map((name) => (
+                        <span key={name} className='max-w-full truncate px-1.5 py-0.5 rounded bg-slate-100'>{name}</span>
+                      ))}
+                      {isReadOnly && <span className='px-1.5 py-0.5 rounded bg-slate-100'>{t('Read-only')}</span>}
                       {cal && (
                         <span className='inline-flex items-center gap-1 truncate max-w-[110px]'>
                           <span
@@ -421,17 +598,17 @@ export function TodoSidebar({
                         type='button'
                         disabled={!canSchedule}
                         onClick={() => onQuickTimeBlock(todo)}
-                        title='Schedule on calendar (time-block)'
+                        title={t('Schedule on calendar (time-block)')}
                         className='inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-brand-700 bg-brand-50 hover:bg-brand-100'
                       >
                         <CalendarClock className='w-3 h-3' />
-                        Time-block
+                        {t('Time-block')}
                       </button>
                     )}
                     <button
                       type='button'
                       onClick={() => startEditing(todo)}
-                      aria-label='Edit task'
+                      aria-label={t('Edit task')}
                       className='p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100'
                     >
                       <Edit3 className='w-3 h-3' />
@@ -445,7 +622,7 @@ export function TodoSidebar({
                           etag: todo.etag,
                         })
                       }
-                      aria-label='Delete task'
+                      aria-label={t('Delete task')}
                       className='p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50'
                     >
                       <Trash2 className='w-3 h-3' />

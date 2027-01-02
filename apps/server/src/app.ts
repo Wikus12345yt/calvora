@@ -15,6 +15,7 @@ import { createSearchRoutes } from './routes/search.js';
 import { createEventRoutes } from './routes/events.js';
 import { createTodoRoutes } from './routes/todos.js';
 import { createConflictRoutes } from './routes/conflicts.js';
+import { createUndoRoutes } from './routes/undo.js';
 import { AppError, ValidationError } from './services/errors.js';
 import { CaldavAuthError, CaldavError, CaldavPreconditionError } from './caldav/errors.js';
 
@@ -111,7 +112,7 @@ export function createApp(options: AppDeps): Hono<AppBindings> {
             details: err.details,
           },
         },
-        err.statusCode as 400 | 401 | 403 | 404 | 409 | 500 | 502,
+        err.statusCode as 400 | 401 | 403 | 404 | 409 | 410 | 500 | 502,
       );
     }
 
@@ -184,6 +185,7 @@ export function createApp(options: AppDeps): Hono<AppBindings> {
   app.route('/api/events', createEventRoutes(deps));
   app.route('/api/todos', createTodoRoutes(deps));
   app.route('/api/conflicts', createConflictRoutes(deps));
+  app.route('/api/undo', createUndoRoutes(deps));
 
   if (deps.env.NODE_ENV === 'production') {
     app.get('/assets/*', serveStatic({ root: './public' }));

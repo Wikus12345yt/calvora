@@ -1,14 +1,18 @@
+import { t } from '../../lib/i18n';
 import { useMemo } from 'react';
 import type { CalendarDto, EventOccurrenceDto } from '@calvora/shared';
 import { Repeat } from 'lucide-react';
+import { useMonthDrag } from '../../hooks/useMonthDrag';
+import type { EventTimes } from '../../lib/dnd';
+import { useDisplayPreferences } from '../../lib/preferences';
 import {
+  formatShortDayLabel,
   formatTimeInTimezone,
-  getDayBoundsUtcMs,
+  occursOnDay,
   parseDateKey,
   zonedDateTimeToUtcMs,
 } from '../../lib/datetime';
 
-const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MAX_VISIBLE_PER_DAY = 3;
 
 interface MonthGridViewProps {
@@ -19,6 +23,7 @@ interface MonthGridViewProps {
   occurrences: EventOccurrenceDto[];
   calendarsById: Map<string, CalendarDto>;
   onSelectEvent: (occ: EventOccurrenceDto) => void;
+  onChangeEventTime: (event: EventOccurrenceDto, times: EventTimes) => void;
   onSelectDay: (dateKey: string) => void;
   onCreateAtSlot: (startIso: string, endIso: string, isAllDay: boolean) => void;
 }
@@ -31,17 +36,19 @@ export function MonthGridView({
   occurrences,
   calendarsById,
   onSelectEvent,
+  onChangeEventTime,
   onSelectDay,
   onCreateAtSlot,
 }: MonthGridViewProps) {
+  const { timeFormat } = useDisplayPreferences();
+  const { dropDateKey, eventHandlers } = useMonthDrag(timezone, onChangeEventTime, onSelectEvent);
   const anchorMonth = parseDateKey(anchorDateKey).month;
 
   const cells = useMemo(() => {
     return days.map((dateKey) => {
       const parsed = parseDateKey(dateKey);
-      const bounds = getDayBoundsUtcMs(dateKey, timezone);
       const dayEvents = occurrences
-        .filter((ev) => ev.endUtcMs > bounds.startMs && ev.startUtcMs < bounds.endMs)
+        .filter((ev) => occursOnDay(ev, dateKey, timezone))
         .sort((a, b) => {
           if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
           return a.startUtcMs - b.startUtcMs;
@@ -66,7 +73,7 @@ export function MonthGridView({
   return (
     <div className='flex-1 flex flex-col min-h-0 bg-white'>
       <div className='grid grid-cols-7 border-b border-slate-200 bg-slate-50/70 shrink-0'>
-        {WEEKDAY_HEADERS.map((label) => (
+        {days.slice(0, 7).map((dateKey) => formatShortDayLabel(dateKey).weekday).map((label) => (
           <div
             key={label}
             className='py-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 text-center border-r border-slate-100 last:border-r-0'
@@ -76,7 +83,8 @@ export function MonthGridView({
         ))}
       </div>
 
-      <div className='flex-1 grid grid-cols-7 grid-rows-6 min-h-0'>
+      <div className='flex-1 grid grid-cols-7 min-h-0'
+        style={{ gridTemplateRows: `repeat(${cells.length / 7}, minmax(0, 1fr))` }}>
         {cells.map((cell) => {
           const visible = cell.events.slice(0, MAX_VISIBLE_PER_DAY);
           const overflow = cell.events.length - visible.length;
@@ -93,7 +101,8 @@ export function MonthGridView({
             <div
               key={cell.dateKey}
               onDoubleClick={() => handleCellDoubleClick(cell.dateKey)}
-              className={cellCls}
+              data-month-date={cell.dateKey}
+              className={cellCls + (dropDateKey === cell.dateKey ? ' ring-2 ring-inset ring-brand-500' : '')}
             >
               <div className='flex items-center justify-between mb-0.5 sm:mb-1'>
                 <button
@@ -116,17 +125,26 @@ export function MonthGridView({
                       ? ' opacity-70'
                       : '';
 
+                  const canMove = Boolean(
+                    cal?.supportsVevent && !cal.readOnly && ev.etag && ev.syncStatus === 'synced' &&
+                    ev.status !== 'CANCELLED' && ev.endUtcMs > ev.startUtcMs &&
+                    (!ev.isRecurring || ev.recurrenceId),
+                  );
+                  const moveCls = canMove ? ' touch-none select-none' : '';
+                  const moveHint = canMove ? ` · ${t('Drag to move')}` : '';
+
                   if (ev.isAllDay) {
                     return (
                       <button
                         key={ev.id}
                         type='button'
-                        onClick={() => onSelectEvent(ev)}
-                        title={ev.summary}
+                        data-event-id={ev.id}
+                        {...eventHandlers(ev, cell.dateKey, canMove)}
+                        title={ev.summary + moveHint}
                         style={{ backgroundColor: color }}
                         className={
                           'w-full text-left text-[10px] sm:text-[11px] leading-tight font-medium text-white rounded px-1 sm:px-1.5 py-0.5 truncate block hover:brightness-95' +
-                          pendingCls
+                          pendingCls + moveCls
                         }
                       >
                         {ev.summary}
@@ -134,16 +152,17 @@ export function MonthGridView({
                     );
                   }
 
-                  const startTime = formatTimeInTimezone(ev.startUtcMs, timezone);
+                  const startTime = formatTimeInTimezone(ev.startUtcMs, timezone, timeFormat);
                   return (
                     <button
                       key={ev.id}
                       type='button'
-                      onClick={() => onSelectEvent(ev)}
-                      title={`${startTime} ${ev.summary}`}
+                      data-event-id={ev.id}
+                      {...eventHandlers(ev, cell.dateKey, canMove)}
+                      title={`${startTime} ${ev.summary}${moveHint}`}
                       className={
                         'w-full text-left text-[10px] sm:text-[11px] leading-tight rounded px-0.5 sm:px-1 py-px sm:py-0.5 flex items-center gap-0.5 sm:gap-1 min-w-0 hover:bg-slate-100' +
-                        pendingCls
+                        pendingCls + moveCls
                       }
                     >
                       <span
@@ -169,7 +188,7 @@ export function MonthGridView({
                     onClick={() => onSelectDay(cell.dateKey)}
                     className='w-full text-left text-[10px] leading-tight font-medium text-brand-600 hover:underline px-0.5 sm:px-1 truncate'
                   >
-                    +{overflow} more
+                    {t('+{count} more', { count: overflow })}
                   </button>
                 )}
               </div>

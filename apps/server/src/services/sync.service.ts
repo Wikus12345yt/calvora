@@ -20,6 +20,8 @@ import { upsertCalendarObjectWithProjection } from './projection.js';
 export interface ICaldavClient {
   discover(): Promise<CaldavDiscoveryResult>;
   listCalendars(calendarHomeUrl: string): Promise<RemoteCalendar[]>;
+  createCalendar(href: string, displayName: string): Promise<void>;
+  renameCalendar(href: string, displayName: string): Promise<void>;
   getCollectionSyncMeta(calendarHref: string): Promise<{ ctag: string | null; syncToken: string | null }>;
   listObjectEtags(calendarHref: string): Promise<RemoteObjectRef[]>;
   syncCollection(calendarHref: string, syncToken: string): Promise<SyncCollectionResult>;
@@ -313,34 +315,49 @@ export function recoverInterruptedSyncs(db: Db): number {
     .run().changes;
 }
 
-// Each SQLite connection belongs to one server process. A refresh from a second
-// tab must not race the first one when advancing the account's sync tokens.
-interface PendingSync {
-  shareable: boolean;
-  result: Promise<SyncResultDto>;
+// Collection writes and discovery must run in order: a stale calendar list could
+// otherwise undo a rename or delete a newly created calendar from the cache.
+interface PendingOperation<T = unknown> {
+  result: Promise<T>;
+  sharedSync?: Promise<SyncResultDto>;
 }
-const queues = new WeakMap<Db, Map<string, PendingSync>>();
+const queues = new WeakMap<Db, Map<string, PendingOperation>>();
+
+function enqueueAccountOperation<T>(
+  db: Db,
+  accountId: string,
+  run: () => Promise<T>,
+): PendingOperation<T> {
+  const queue = queues.get(db) ?? new Map<string, PendingOperation>();
+  queues.set(db, queue);
+  const previous = queue.get(accountId);
+  const work = previous ? previous.result.then(run, run) : run();
+  const result = work.finally(() => {
+    if (queue.get(accountId)?.result === result) queue.delete(accountId);
+  });
+  const pending = { result };
+  queue.set(accountId, pending);
+  return pending;
+}
+
+export function queueCalendarWrite<T>(db: Db, accountId: string, write: () => Promise<T>): Promise<T> {
+  return enqueueAccountOperation(db, accountId, write).result;
+}
 
 export function syncAccount(
   db: Db,
   accountId: string,
   options: SyncAccountOptions,
 ): Promise<SyncResultDto> {
-  const queue = queues.get(db) ?? new Map<string, PendingSync>();
-  queues.set(db, queue);
-  const previous = queue.get(accountId);
-  // Logins carry a specific authenticated client. Never substitute another
-  // request's credentials or partial result for those or for a full refresh.
+  // Only consecutive equivalent refreshes may share a result. A login has its
+  // own credentials, and a write between refreshes requires a new discovery.
   const shareable = !options.client && !options.calendarId && !options.forceFull;
-  if (shareable && previous?.shareable) return previous.result;
+  const previous = queues.get(db)?.get(accountId)?.sharedSync;
+  if (shareable && previous) return previous;
 
-  const run = () => runAccountSync(db, accountId, options);
-  const work = previous ? previous.result.then(run, run) : run();
-  const result = work.finally(() => {
-    if (queue.get(accountId)?.result === result) queue.delete(accountId);
-  });
-  queue.set(accountId, { shareable, result });
-  return result;
+  const pending = enqueueAccountOperation(db, accountId, () => runAccountSync(db, accountId, options));
+  if (shareable) pending.sharedSync = pending.result;
+  return pending.result;
 }
 
 async function runAccountSync(

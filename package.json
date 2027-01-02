@@ -1,6 +1,6 @@
 {
   "name": "calvora",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "engines": {
@@ -19,6 +19,6 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "test:integration": "pnpm --filter @calvora/server test:integration",
-    "test:e2e": "pnpm --filter @calvora/web exec playwright test e2e/"
+    "test:e2e": "pnpm --filter @calvora/web exec playwright test e2e/ --workers=1"
   }
 }

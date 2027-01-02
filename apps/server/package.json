@@ -1,6 +1,6 @@
 {
   "name": "@calvora/server",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "files": ["dist"],
@@ -11,8 +11,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:generate": "drizzle-kit generate",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
-    "test:integration": "vitest run .integration.test.ts",
-    "test:all": "vitest run"
+    "test:integration": "vitest run --no-file-parallelism .integration.test.ts",
+    "test:all": "pnpm test && pnpm test:integration"
   },
   "dependencies": {
     "@calvora/shared": "workspace:*",

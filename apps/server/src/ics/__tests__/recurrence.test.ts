@@ -164,3 +164,78 @@ describe('RRULE expansion with EXDATE, RECURRENCE-ID, and timezones', () => {
     expect(occurrences[2]!.start).toContain('2026-03-30T09:00:00');
   });
 });
+
+it('keeps DURATION without adding a conflicting DTEND on a renamed occurrence', () => {
+  const series = WEEKLY_SERIES_ICS.replace('DTEND:20260601T100000Z', 'DURATION:PT45M');
+  const rawIcs = mutateEventIcs(series, {
+    scope: 'this', recurrenceId: '2026-06-10T09:00:00Z', summary: 'Renamed',
+  });
+  expect(rawIcs).not.toContain('DTEND');
+  expect(rawIcs.match(/DURATION:PT45M/g)).toHaveLength(2);
+  const occurrences = expandCalendarObjectEvents({
+    objectId: 'obj', calendarId: 'cal', etag: 'etag', syncStatus: 'synced', rawIcs,
+    rangeStartUtcMs: Date.UTC(2026, 5, 1), rangeEndUtcMs: Date.UTC(2026, 5, 20), targetTimezone: 'UTC',
+  });
+  expect(occurrences.find(o => o.summary === 'Renamed')).toMatchObject({
+    startUtcMs: Date.UTC(2026, 5, 10, 9), endUtcMs: Date.UTC(2026, 5, 10, 9, 45),
+  });
+});
+
+describe('moving an entire series', () => {
+  const expand = (rawIcs: string) => expandCalendarObjectEvents({
+    objectId: 'obj-1', calendarId: 'cal-1', etag: null, syncStatus: 'synced', rawIcs,
+    rangeStartUtcMs: Date.UTC(2026, 0, 1), rangeEndUtcMs: Date.UTC(2027, 0, 1),
+    targetTimezone: 'UTC', calendarTimezone: 'UTC',
+  }).map(o => [new Date(o.startUtcMs).toISOString(), o.summary]);
+
+  it('keeps deleted occurrences deleted and does not duplicate a rescheduled one', () => {
+    const source = mutateEventIcs(WEEKLY_SERIES_ICS, {
+      scope: 'this', recurrenceId: '2026-06-10T09:00:00.000Z', summary: 'Moved',
+      start: '2026-06-11T14:00:00Z', end: '2026-06-11T15:00:00Z', timezone: 'UTC',
+    });
+    const title = 'Weekly Engineering Sync';
+    expect(expand(mutateEventIcs(source, {
+      scope: 'all', start: '2026-06-01T10:00:00Z', end: '2026-06-01T11:00:00Z', timezone: 'UTC',
+    }))).toEqual([
+      ['2026-06-01T10:00:00.000Z', title],
+      ['2026-06-03T10:00:00.000Z', title],
+      ['2026-06-11T14:00:00.000Z', 'Moved'],
+      ['2026-06-15T10:00:00.000Z', title],
+      ['2026-06-17T10:00:00.000Z', title],
+    ]);
+  });
+
+  it('round-trips timed and all-day series with extra dates, alarms and custom fields', () => {
+    const source = WEEKLY_SERIES_ICS.replace('END:VEVENT', [
+      'RDATE:20260620T090000Z,20260621T090000Z', 'X-CLIENT:private',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Keep', 'TRIGGER:-PT15M', 'END:VALARM', 'END:VEVENT',
+    ].join('\r\n'));
+    const days = mutateEventIcs(source, {
+      scope: 'all', start: '2026-06-01T00:00:00Z', end: '2026-06-02T00:00:00Z',
+      isAllDay: true, timezone: 'UTC',
+    });
+    expect(days).toContain('EXDATE;VALUE=DATE:20260608');
+    expect(days).toContain('RDATE;VALUE=DATE:20260620');
+    const timed = mutateEventIcs(days, {
+      scope: 'all', start: '2026-06-01T09:00:00Z', end: '2026-06-01T10:00:00Z',
+      isAllDay: false, timezone: 'UTC',
+    });
+    expect(expand(timed)).toEqual(expand(source));
+    expect(timed).toContain('RDATE:20260621T090000Z');
+    expect(timed).toContain('X-CLIENT:private');
+    expect(timed).toContain('TRIGGER:-PT15M');
+  });
+
+  it('moves renamed and deleted occurrences by local time across a clock change', () => {
+    const renamed = mutateEventIcs(DST_WARSAW_SERIES_ICS, {
+      scope: 'this', recurrenceId: '2026-03-29T07:00:00.000Z', summary: 'Renamed',
+    });
+    const source = excludeOccurrenceIcs(renamed, '2026-03-30T07:00:00.000Z');
+    expect(expand(mutateEventIcs(source, {
+      scope: 'all', start: '2026-03-28T09:00:00Z', end: '2026-03-28T09:30:00Z', timezone: 'Europe/Warsaw',
+    }))).toEqual([
+      ['2026-03-28T09:00:00.000Z', 'Morning Coffee'],
+      ['2026-03-29T08:00:00.000Z', 'Renamed'],
+    ]);
+  });
+});

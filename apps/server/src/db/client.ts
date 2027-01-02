@@ -4,6 +4,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dueIsDate } from '../ics/parser.js';
 import * as schema from './schema.js';
 
 export type AppDatabase = BetterSQLite3Database<typeof schema>;
@@ -42,6 +43,7 @@ export function createDatabase(dbPath: string): DatabaseHandle {
   sqlite.function('calvora_fold', { deterministic: true }, (value: string | null) =>
     value?.normalize('NFC').toLowerCase() ?? '',
   );
+  sqlite.function('calvora_due_is_date', { deterministic: true }, (rawIcs: string) => Number(dueIsDate(rawIcs)));
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('busy_timeout = 5000');
 

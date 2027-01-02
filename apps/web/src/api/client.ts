@@ -3,18 +3,27 @@ import type {
   CalendarDto,
   ConflictDto,
   ConnectRequest,
+  CreateCalendarRequest,
   CreateEventRequest,
   CreateTodoRequest,
   DeleteEventRequest,
   DeleteTodoQuery,
   EventOccurrenceDto,
+  IcsImportConfirmRequest,
+  IcsImportPreview,
+  IcsImportResult,
+  MoveEventRequest,
+  RecurrencePreview,
+  RecurrencePreviewQuery,
   ResolveConflictRequest,
+  SearchParams,
   SearchResponse,
   SessionInfoDto,
   SyncResultDto,
   TimeBlockTodoRequest,
   TodoDto,
   TriggerSyncRequest,
+  UndoResult,
   UpdateCalendarRequest,
   UpdateEventRequest,
   UpdatePreferencesRequest,
@@ -37,7 +46,11 @@ export class ApiClientError extends Error {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api';
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  readSuccess?: (response: Response) => Promise<T>,
+): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -48,6 +61,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
     credentials: 'include',
   });
+
+  // File downloads use the same credentials and structured API errors as JSON requests.
+  if (response.ok && readSuccess) return readSuccess(response);
 
   if (response.status === 204) {
     return undefined as T;
@@ -127,6 +143,40 @@ export const authApi = {
 };
 
 export const calendarsApi = {
+  previewImport(calendarId: string, ics: string, signal?: AbortSignal): Promise<IcsImportPreview> {
+    return request<IcsImportPreview>(`/calendars/${encodeURIComponent(calendarId)}/import/preview`, {
+      method: 'POST', body: JSON.stringify({ ics }), signal,
+      cache: 'no-store', redirect: 'error',
+    });
+  },
+  confirmImport(calendarId: string, payload: IcsImportConfirmRequest): Promise<IcsImportResult> {
+    return request<IcsImportResult>(`/calendars/${encodeURIComponent(calendarId)}/import`, {
+      method: 'POST', body: JSON.stringify(payload),
+      cache: 'no-store', redirect: 'error',
+    });
+  },
+  exportIcs(calendarId: string, objectId: string | undefined, signal: AbortSignal): Promise<Blob> {
+    const eventPath = objectId === undefined ? '' : `/events/${encodeURIComponent(objectId)}`;
+    const path = `/calendars/${encodeURIComponent(calendarId)}${eventPath}/export.ics`;
+    return request<Blob>(path, {
+      signal,
+      cache: 'no-store',
+      headers: { Accept: 'text/calendar' },
+    }, async response => {
+      const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+      if (response.status !== 200 || mime !== 'text/calendar') {
+        throw new ApiClientError(response.status, 'INVALID_EXPORT', 'The server did not return an iCalendar file.');
+      }
+      const file = await response.blob();
+      if (file.size === 0) {
+        throw new ApiClientError(response.status, 'EMPTY_EXPORT', 'The downloaded calendar file was empty.');
+      }
+      return file;
+    });
+  },
+  create(payload: CreateCalendarRequest): Promise<{ calendar: CalendarDto }> {
+    return request('/calendars', { method: 'POST', body: JSON.stringify(payload) });
+  },
   list(): Promise<{ calendars: CalendarDto[] }> {
     return request<{ calendars: CalendarDto[] }>('/calendars');
   },
@@ -138,8 +188,10 @@ export const calendarsApi = {
   },
 };
 
-export function searchCalendar(q: string, signal: AbortSignal): Promise<SearchResponse> {
-  return request<SearchResponse>(`/search?${new URLSearchParams({ q })}`, { signal });
+export function searchCalendar(params: SearchParams, signal: AbortSignal): Promise<SearchResponse> {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined) qs.set(key, String(value));
+  return request<SearchResponse>(`/search?${qs}`, { signal });
 }
 
 export const syncApi = {
@@ -180,12 +232,18 @@ export const eventsApi = {
       body: JSON.stringify(payload),
     });
   },
-  remove(uid: string, query: DeleteEventRequest): Promise<{ deleted: boolean; mode: string }> {
+  move(uid: string, payload: MoveEventRequest): Promise<{ event: MutateEventPayload['event'] & { calendarId: string } }> {
+    return request(`/events/${encodeURIComponent(uid)}/move`, { method: 'POST', body: JSON.stringify(payload) });
+  },
+  previewRecurrence(query: RecurrencePreviewQuery, signal?: AbortSignal): Promise<RecurrencePreview> {
+    return request(`/events/recurrence-preview?${new URLSearchParams(query)}`, { signal });
+  },
+  remove(uid: string, query: DeleteEventRequest): Promise<{ deleted: boolean; undoToken?: string }> {
     const qs = new URLSearchParams({ calendarId: query.calendarId });
     if (query.etag) qs.set('etag', query.etag);
     if (query.scope) qs.set('scope', query.scope);
     if (query.recurrenceId) qs.set('recurrenceId', query.recurrenceId);
-    return request<{ deleted: boolean; mode: string }>(
+    return request<{ deleted: boolean; undoToken?: string }>(
       `/events/${encodeURIComponent(uid)}?${qs.toString()}`,
       { method: 'DELETE' },
     );
@@ -209,10 +267,10 @@ export const todosApi = {
       body: JSON.stringify(payload),
     });
   },
-  remove(uid: string, query: DeleteTodoQuery): Promise<{ deleted: boolean }> {
+  remove(uid: string, query: DeleteTodoQuery): Promise<{ deleted: boolean; undoToken?: string }> {
     const qs = new URLSearchParams({ calendarId: query.calendarId });
     if (query.etag) qs.set('etag', query.etag);
-    return request<{ deleted: boolean }>(`/todos/${encodeURIComponent(uid)}?${qs.toString()}`, {
+    return request<{ deleted: boolean; undoToken?: string }>(`/todos/${encodeURIComponent(uid)}?${qs.toString()}`, {
       method: 'DELETE',
     });
   },
@@ -230,6 +288,10 @@ export const todosApi = {
     });
   },
 };
+
+export function undoDelete(token: string): Promise<UndoResult> {
+  return request<UndoResult>('/undo', { method: 'POST', body: JSON.stringify({ token }) });
+}
 
 export const conflictsApi = {
   list(): Promise<{ conflicts: ConflictDto[] }> {

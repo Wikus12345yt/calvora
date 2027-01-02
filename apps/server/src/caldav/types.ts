@@ -42,6 +42,8 @@ export interface SyncCollectionResult {
 export interface PutObjectResult {
   href: string;
   etag: string | null;
+  /** The ETag was read after the write and may belong to a newer version. */
+  etagUncertain?: boolean;
 }
 
 export type FetchLike = typeof fetch;
