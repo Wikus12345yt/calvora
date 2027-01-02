@@ -155,6 +155,7 @@ private fun EventFields(draft: EventDraft, model: AppViewModel) {
         }
     }
     if (!draft.validTimes) Text(stringResource(R.string.error_times), color = MaterialTheme.colorScheme.error)
+    if (draft.isNew) RepeatField(draft) { model.edit(draft.copy(repeat = it)) }
     ReminderField(draft.reminders) { model.edit(draft.copy(reminders = it)) }
     TextInput(R.string.location, draft.location, 1000) { model.edit(draft.copy(location = it)) }
     TextInput(R.string.description, draft.description, 20_000, lines = 3) { model.edit(draft.copy(description = it)) }

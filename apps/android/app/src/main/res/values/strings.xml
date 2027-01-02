@@ -73,4 +73,14 @@
     <string name="reminder_remove">Remove</string>
     <string name="at_start">At start</string>
     <string name="before_start">%1$d min before</string>
+    <string name="daily">Daily</string>
+    <string name="weekly">Weekly</string>
+    <string name="biweekly">Every two weeks</string>
+    <string name="monthly">Monthly</string>
+    <string name="yearly">Yearly</string>
+    <string name="no_repeat">Never</string>
+    <string name="repeat_label">Repeat</string>
+    <string name="total_count">Total occurrences</string>
+    <string name="forever_label">No end</string>
+    <string name="first_dates">First dates: %1$s</string>
 </resources>

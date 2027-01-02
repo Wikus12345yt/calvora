@@ -5,6 +5,8 @@ import io.github.wikus12345yt.calvora.data.CalvoraApi
 import io.github.wikus12345yt.calvora.data.ConnectRequest
 import io.github.wikus12345yt.calvora.data.TokenStore
 import io.github.wikus12345yt.calvora.ui.EventDraft
+import io.github.wikus12345yt.calvora.ui.RepeatRule
+import io.github.wikus12345yt.calvora.ui.Frequency
 import io.github.wikus12345yt.calvora.ui.TodoDraft
 import io.github.wikus12345yt.calvora.ui.eventDraft
 import io.github.wikus12345yt.calvora.ui.eventPayload
@@ -16,8 +18,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -47,8 +47,9 @@ class LiveServerTest {
         connect()
         val calendar = api.calendars().first { it.supportsVevent && !it.readOnly }
         val start = LocalDateTime.parse("2027-03-01T09:00")
-        val draft = EventDraft(null, calendar.id, name, start = start, end = start.plusHours(1), description = "Zażółć", reminders = listOf(15))
-        api.createEvent(JsonObject(eventPayload(draft, zone) + ("rrule" to JsonPrimitive("FREQ=DAILY;COUNT=5"))))
+        val draft = EventDraft(null, calendar.id, name, start = start, end = start.plusHours(1), description = "Zażółć", reminders = listOf(15),
+            repeat = RepeatRule(Frequency.DAILY, 5))
+        api.createEvent(eventPayload(draft, zone))
         var series = found(name)
         val starts = series.map { it.startUtcMs }
         try {
@@ -110,5 +111,23 @@ class LiveServerTest {
         }
         assertTrue(api.todos().none { it.uid == created.uid })
         api.logout()
+    }
+
+    @Test fun `weekly series keeps local time across Warsaw DST`() = runBlocking {
+        connect()
+        val cal = api.calendars().first { it.supportsVevent && !it.readOnly }
+        val start = LocalDateTime.parse("2027-03-22T09:00")
+        val draft = EventDraft(null, cal.id, name, start = start, end = start.plusHours(1),
+            repeat = RepeatRule(Frequency.WEEKLY, 2))
+        suspend fun series() = api.events("2027-03-20T00:00:00Z", "2027-04-07T00:00:00Z", zone.id)
+            .filter { it.summary == name }.sortedBy { it.startUtcMs }
+        try {
+            api.createEvent(eventPayload(draft, zone))
+            val expected = listOf("2027-03-22T08:00:00Z", "2027-03-29T07:00:00Z")
+            assertEquals(expected, series().map { java.time.Instant.ofEpochMilli(it.startUtcMs).toString() })
+        } finally {
+            series().firstOrNull()?.let { api.deleteEvent(it, entireSeries = true) }
+            api.logout()
+        }
     }
 }

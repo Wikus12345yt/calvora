@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.wikus12345yt.calvora"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.0-dev.2"
+        versionCode = 3
+        versionName = "0.1.0-dev.3"
     }
     buildFeatures { compose = true }
     testOptions { unitTests.isIncludeAndroidResources = true }

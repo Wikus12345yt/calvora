@@ -72,4 +72,14 @@
     <string name="reminder_remove">Usuń</string>
     <string name="at_start">Na początku</string>
     <string name="before_start">%1$d min wcześniej</string>
+    <string name="daily">Codziennie</string>
+    <string name="weekly">Co tydzień</string>
+    <string name="biweekly">Co dwa tygodnie</string>
+    <string name="monthly">Co miesiąc</string>
+    <string name="yearly">Co rok</string>
+    <string name="no_repeat">Nigdy</string>
+    <string name="repeat_label">Powtarzaj</string>
+    <string name="total_count">Liczba wystąpień</string>
+    <string name="forever_label">Bez końca</string>
+    <string name="first_dates">Pierwsze daty: %1$s</string>
 </resources>

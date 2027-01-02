@@ -106,4 +106,20 @@ class DraftsTest {
         assertEquals(42, six.size)
         assertEquals(31, six[36]?.dayOfMonth)
     }
+
+    @Test fun `calendar preview skips invalid dates instead of drifting`() {
+        assertEquals(listOf("2028-02-29", "2032-02-29", "2036-02-29"),
+            RepeatRule(Frequency.YEARLY).preview(LocalDate.parse("2028-02-29")).map { it.toString() })
+        assertEquals(listOf("2027-01-31", "2027-03-31"),
+            RepeatRule(Frequency.MONTHLY, 2).preview(LocalDate.parse("2027-01-31")).map { it.toString() })
+    }
+
+    @Test fun `only new events send recurrence rules`() {
+        val old = eventDraft(event("2027-03-01T10:00:00Z", "2027-03-01T11:00:00Z", recurring = true), warsaw)
+        val rule = RepeatRule(Frequency.BIWEEKLY, null)
+        assertFalse(eventPayload(old.copy(repeat = rule), warsaw).containsKey("rrule"))
+        assertFalse(eventPayload(old.copy(original = null), warsaw).containsKey("rrule"))
+        val payload = eventPayload(old.copy(original = null, allDay = true, repeat = rule), warsaw)
+        assertEquals(Json.parseToJsonElement("\"FREQ=WEEKLY;INTERVAL=2\""), payload["rrule"])
+    }
 }

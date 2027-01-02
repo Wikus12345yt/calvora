@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import io.github.wikus12345yt.calvora.data.CalendarInfo
 import io.github.wikus12345yt.calvora.data.Conflict
@@ -155,5 +156,22 @@ class ScreensTest {
         rule.onNodeWithText("OK").assertIsDisplayed()
         rule.onNodeWithText("Anuluj").performClick()
         rule.onNodeWithText("Sprawdź konflikty (1)").assertIsDisplayed()
+    }
+
+    @Test fun `create and reset a repeating event in Polish`() {
+        show()
+        rule.onNodeWithText("Nowe wydarzenie").performClick()
+        rule.onNodeWithText("Powtarzaj: Nigdy").performScrollTo().performClick()
+        rule.onNodeWithText("Co dwa tygodnie").performClick()
+        rule.onNodeWithText("Liczba wystąpień: 5").performScrollTo().performClick()
+        rule.onNodeWithText("3").performClick()
+        rule.onNodeWithText("Pierwsze daty:", substring = true).performScrollTo().assertIsDisplayed()
+        save("repeat")
+        fun draft() = model.state.value.editor!!.draft as EventDraft
+        org.junit.Assert.assertEquals("FREQ=WEEKLY;INTERVAL=2;COUNT=3", draft().repeat?.ical())
+        rule.onNodeWithText("Powtarzaj: Co dwa tygodnie").performClick()
+        rule.onNodeWithText("Nigdy").performClick()
+        rule.waitForIdle()
+        assertNull(draft().repeat)
     }
 }

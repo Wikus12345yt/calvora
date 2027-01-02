@@ -184,7 +184,7 @@ Baïkal is available only within the Compose network at `http://baikal/dav.php/`
 
 `apps/android` contains a native Kotlin and Jetpack Compose client. It is not a WebView, and it needs a running Calvora server that is reachable over HTTPS. It requires Android 8.0 or later.
 
-Browse the 60-day agenda or select a date in Month to see its events and create one on that day. You can edit events and tasks, set CalDAV reminders, and compare conflicting versions before keeping either one. This preview does not deliver device notifications. Use the web app to create recurring series. There is no offline mode and no published APK yet. Automated tests cover the client and its screens, but the app has not been tested on a physical device.
+Browse the 60-day agenda or select a date in Month to see its events and create one on that day. You can edit events and tasks, set CalDAV reminders, and compare conflicting versions before keeping either one. This preview does not deliver device notifications. For new events, choose daily, weekly, every two weeks, monthly or yearly recurrence. Preview the first dates and select a total occurrence count or no end. Use the web app for custom rules. There is no offline mode and no published APK yet. Automated tests cover the client and its screens, but the app has not been tested on a physical device.
 
 To build a debug APK, install JDK 21 and the Android SDK, set `ANDROID_HOME`, then run:
 

@@ -32,6 +32,7 @@ data class EventDraft(
     val description: String = "",
     val entireSeries: Boolean = false,
     val reminders: List<Int> = original?.reminderMinutes.orEmpty(),
+    val repeat: RepeatRule? = null,
 ) : Draft {
     override val isNew get() = original == null
     val validTimes get() = if (allDay) end.toLocalDate() >= start.toLocalDate() else end > start
@@ -85,6 +86,7 @@ fun timesChanged(draft: EventDraft, zone: ZoneId): Boolean {
 /** Sends only edited fields: an untouched occurrence date would otherwise move the whole series. */
 fun eventPayload(draft: EventDraft, zone: ZoneId): JsonObject = buildJsonObject {
     val event = draft.original
+    if (event == null) draft.repeat?.let { put("rrule", it.ical()) }
     val before = event?.let { eventDraft(it, zone) }
     put("calendarId", draft.calendarId)
     if (event != null) {
