@@ -22,7 +22,6 @@
     <string name="error_server_url">Podaj prawidłowy adres HTTPS swojego serwera Calvora.</string>
     <string name="error_session">Sesja wygasła. Zaloguj się ponownie.</string>
     <string name="error_network">Nie można połączyć się z serwerem. Sprawdź adres i połączenie.</string>
-    <string name="error_conflict">Ten element zmienił się na serwerze. Rozwiąż konflikt w aplikacji webowej.</string>
     <string name="new_event">Nowe wydarzenie</string>
     <string name="edit_event">Edytuj wydarzenie</string>
     <string name="new_task">Nowe zadanie</string>
@@ -50,4 +49,27 @@
     <string name="delete_series_question">Usunąć całą serię ze wszystkimi wystąpieniami?</string>
     <string name="delete_task_question">Usunąć to zadanie?</string>
     <string name="error_times">Koniec musi być późniejszy niż początek.</string>
+    <string name="month">Miesiąc</string>
+    <string name="prev_month">Poprzedni miesiąc</string>
+    <string name="next_month">Następny miesiąc</string>
+    <string name="go_today">Dziś</string>
+    <string name="empty_day">Brak wydarzeń w tym dniu.</string>
+    <string name="event_count">%1$s · Wydarzenia: %2$d</string>
+    <string name="conflicts">Sprawdź konflikty (%1$d)</string>
+    <string name="compare">Porównaj wersje</string>
+    <string name="local_item">Calvora: %1$s</string>
+    <string name="remote_item">CalDAV: %1$s</string>
+    <string name="details">Pokaż / ukryj dane iCalendar</string>
+    <string name="keep_remote">Zachowaj wersję CalDAV</string>
+    <string name="keep_local">Zachowaj wersję Calvory</string>
+    <string name="replace_remote">Nadpisać cały element CalDAV zapisaną wersją z Calvory?</string>
+    <string name="replace_local">Odrzucić lokalne zmiany i użyć wersji CalDAV?</string>
+    <string name="changed_again">Wersje się zmieniły. Porównaj je ponownie.</string>
+    <string name="error_conflict">Element się zmienił. Sprawdź konflikty lub odśwież kalendarz.</string>
+    <string name="reminders">Przypomnienia kalendarza</string>
+    <string name="reminder_hint">Zapis w CalDAV. Do wyświetlania alertów potrzebna jest inna aplikacja połączona z kalendarzem.</string>
+    <string name="reminder_add">Dodaj przypomnienie</string>
+    <string name="reminder_remove">Usuń</string>
+    <string name="at_start">Na początku</string>
+    <string name="before_start">%1$d min wcześniej</string>
 </resources>

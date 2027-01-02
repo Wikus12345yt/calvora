@@ -14,8 +14,8 @@ data class AgendaDay(val date: LocalDate, val events: List<EventOccurrence>)
 private fun dateAt(utcMs: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(utcMs).atZone(zone).toLocalDate()
 
 /** Lists every day with events, repeating events that span several days. */
-fun agendaDays(events: List<EventOccurrence>, zone: ZoneId, from: LocalDate): List<AgendaDay> {
-    val until = from.plusDays(AGENDA_DAYS)
+fun agendaDays(events: List<EventOccurrence>, zone: ZoneId, from: LocalDate, length: Long = AGENDA_DAYS): List<AgendaDay> {
+    val until = from.plusDays(length)
     val days = sortedMapOf<LocalDate, MutableList<EventOccurrence>>()
     for (event in events) {
         // All-day events are stored as UTC midnights and must not shift with the timezone.

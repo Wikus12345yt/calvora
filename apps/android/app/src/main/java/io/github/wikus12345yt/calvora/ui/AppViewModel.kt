@@ -7,6 +7,7 @@ import io.github.wikus12345yt.calvora.R
 import io.github.wikus12345yt.calvora.data.ApiException
 import io.github.wikus12345yt.calvora.data.CalendarInfo
 import io.github.wikus12345yt.calvora.data.CalvoraApi
+import io.github.wikus12345yt.calvora.data.Conflict
 import io.github.wikus12345yt.calvora.data.ConnectRequest
 import io.github.wikus12345yt.calvora.data.EventOccurrence
 import io.github.wikus12345yt.calvora.data.SessionStore
@@ -32,6 +33,9 @@ data class UiState(
     val zone: ZoneId = ZoneId.systemDefault(),
     val calendars: Map<String, CalendarInfo> = emptyMap(),
     val days: List<AgendaDay> = emptyList(),
+    val selected: LocalDate? = null,
+    val monthDays: List<AgendaDay> = emptyList(),
+    val conflicts: List<Conflict> = emptyList(),
     val todos: List<Todo> = emptyList(),
     val editor: EditorState? = null,
 )
@@ -92,20 +96,45 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         mutable.update { s -> s.copy(todos = s.todos.map { if (it.objectId == saved.objectId) saved else it }) }
     }
 
+    fun selectDate(date: LocalDate) {
+        val state = mutable.value
+        if (state.busy) return
+        if (state.selected?.withDayOfMonth(1) == date.withDayOfMonth(1)) {
+            mutable.update { it.copy(selected = date) }
+            return
+        }
+        run { load(api ?: return@run, date) }
+    }
+
+    fun resolve(conflict: Conflict, local: Boolean) = run {
+        val client = api ?: return@run
+        if (conflict !in client.conflicts()) {
+            load(client)
+            mutable.update { it.copy(error = app.getString(R.string.changed_again)) }
+            return@run
+        }
+        client.resolveConflict(conflict.objectId, local)
+        mutable.update { it.copy(conflicts = it.conflicts - conflict) }
+        load(client)
+    }
+
     fun openEvent(event: EventOccurrence) = open(eventDraft(event, mutable.value.zone))
 
     fun openTodo(todo: Todo) = open(todoDraft(todo, mutable.value.zone))
 
-    fun newDraft(task: Boolean) {
+    fun newDraft(task: Boolean, date: LocalDate? = null) {
         val calendars = writableCalendars(mutable.value, task)
         val calendar = calendars.firstOrNull { it.visible } ?: calendars.firstOrNull() ?: return
-        val start = LocalDateTime.now(mutable.value.zone).truncatedTo(ChronoUnit.HOURS).plusHours(1)
+        val now = LocalDateTime.now(mutable.value.zone)
+        val nextHour = now.truncatedTo(ChronoUnit.HOURS).plusHours(1)
+        val start = if (date == null || date == nextHour.toLocalDate() && date == now.toLocalDate()) nextHour
+            else date.atTime(9, 0)
         open(if (task) TodoDraft(null, calendar.id) else EventDraft(null, calendar.id, start = start, end = start.plusHours(1)))
     }
 
     private fun open(draft: Draft) = mutable.update { it.copy(editor = EditorState(draft), error = null) }
 
-    fun edit(draft: Draft) = mutable.update { it.copy(editor = it.editor?.copy(draft = draft)) }
+    fun edit(draft: Draft) = mutable.update { if (it.busy) it else it.copy(editor = it.editor?.copy(draft = draft)) }
 
     fun closeEditor() = mutable.update { it.copy(editor = null, error = null) }
 
@@ -147,7 +176,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun dismissError() = mutable.update { it.copy(error = null) }
 
-    private suspend fun load(client: CalvoraApi) {
+    private suspend fun load(client: CalvoraApi, selected: LocalDate? = mutable.value.selected) {
         val info = client.session()
         val zone = try {
             ZoneId.of(info.session.userTimezone)
@@ -156,15 +185,25 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         val today = LocalDate.now(zone)
         val calendars = client.calendars().associateBy { it.id }
+        val date = selected ?: today
+        val first = date.withDayOfMonth(1)
+        val monthEnd = first.plusMonths(1)
         // Include the whole UTC day, because all-day events are stored as UTC midnights.
-        val events = client.events(
-            today.minusDays(1).atStartOfDay(zone).toInstant().toString(),
-            today.plusDays(AGENDA_DAYS + 1).atStartOfDay(zone).toInstant().toString(),
+        val nearby = first >= today.minusDays(45) && monthEnd <= today.plusDays(100)
+        suspend fun range(from: LocalDate, until: LocalDate) = client.events(
+            from.minusDays(1).atStartOfDay(zone).toInstant().toString(),
+            until.plusDays(1).atStartOfDay(zone).toInstant().toString(),
             zone.id,
         ).filter { calendars[it.calendarId]?.visible == true }
+        val agendaEnd = today.plusDays(AGENDA_DAYS)
+        val events = if (nearby) range(minOf(first, today), maxOf(monthEnd, agendaEnd)) else range(today, agendaEnd)
+        val month = if (nearby) events else range(first, monthEnd)
+        val monthDays = agendaDays(month, zone, first, date.lengthOfMonth().toLong())
         val todos = client.todos()
+        val conflicts = client.conflicts()
         mutable.update {
-            it.copy(loaded = true, zone = zone, calendars = calendars, days = agendaDays(events, zone, today), todos = todos)
+            it.copy(selected = date, monthDays = monthDays, conflicts = conflicts,
+                loaded = true, zone = zone, calendars = calendars, days = agendaDays(events, zone, today), todos = todos)
         }
     }
 
@@ -181,6 +220,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     api = null
                     mutable.value = UiState(busy = true, error = app.getString(R.string.error_session))
                 } else {
+                    if (e is ApiException && e.isConflict) {
+                        try {
+                            val conflicts = api?.conflicts().orEmpty()
+                            mutable.update { it.copy(conflicts = conflicts) }
+                        } catch (_: IOException) { /* Keep the draft if the conflict cannot be retrieved. */ }
+                    }
                     val text = when {
                         e !is ApiException -> app.getString(R.string.error_network)
                         e.isConflict -> app.getString(R.string.error_conflict)

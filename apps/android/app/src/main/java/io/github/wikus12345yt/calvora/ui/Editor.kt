@@ -155,6 +155,7 @@ private fun EventFields(draft: EventDraft, model: AppViewModel) {
         }
     }
     if (!draft.validTimes) Text(stringResource(R.string.error_times), color = MaterialTheme.colorScheme.error)
+    ReminderField(draft.reminders) { model.edit(draft.copy(reminders = it)) }
     TextInput(R.string.location, draft.location, 1000) { model.edit(draft.copy(location = it)) }
     TextInput(R.string.description, draft.description, 20_000, lines = 3) { model.edit(draft.copy(description = it)) }
 }
@@ -250,3 +251,28 @@ private fun TimeButton(value: LocalTime?, onPick: (LocalTime) -> Unit) {
         },
     )
 }
+
+@Composable
+private fun ReminderField(values: List<Int>, change: (List<Int>) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val options = listOf(0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080) - values.toSet()
+    Text(stringResource(R.string.reminders), style = MaterialTheme.typography.labelLarge)
+    Text(stringResource(R.string.reminder_hint), style = MaterialTheme.typography.bodySmall)
+    for (minutes in values) Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(reminderLabel(minutes), Modifier.weight(1f))
+        TextButton(onClick = { change(values - minutes) }) { Text(stringResource(R.string.reminder_remove)) }
+    }
+    if (values.size < 10 && options.isNotEmpty()) androidx.compose.foundation.layout.Box {
+        OutlinedButton(onClick = { expanded = true }) { Text(stringResource(R.string.reminder_add)) }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            for (minutes in options) DropdownMenuItem(text = { Text(reminderLabel(minutes)) }, onClick = {
+                expanded = false
+                change(values + minutes)
+            })
+        }
+    }
+}
+
+@Composable
+private fun reminderLabel(minutes: Int) = if (minutes == 0) stringResource(R.string.at_start)
+    else stringResource(R.string.before_start, minutes)

@@ -47,7 +47,7 @@ class LiveServerTest {
         connect()
         val calendar = api.calendars().first { it.supportsVevent && !it.readOnly }
         val start = LocalDateTime.parse("2027-03-01T09:00")
-        val draft = EventDraft(null, calendar.id, name, start = start, end = start.plusHours(1), description = "Zażółć")
+        val draft = EventDraft(null, calendar.id, name, start = start, end = start.plusHours(1), description = "Zażółć", reminders = listOf(15))
         api.createEvent(JsonObject(eventPayload(draft, zone) + ("rrule" to JsonPrimitive("FREQ=DAILY;COUNT=5"))))
         var series = found(name)
         val starts = series.map { it.startUtcMs }
@@ -59,6 +59,7 @@ class LiveServerTest {
             api.updateEvent(series[2].uid, eventPayload(renamed, zone))
             series = found("$name-all")
             assertEquals(starts, series.map { it.startUtcMs })
+            assertEquals(listOf(15), series[2].reminderMinutes)
 
             val moved = eventDraft(series[2], zone).let { it.withStart(it.start.plusHours(2)) }
             api.updateEvent(series[2].uid, eventPayload(moved, zone))
@@ -97,6 +98,9 @@ class LiveServerTest {
             // The server keeps both versions until the user picks one.
             val conflicted = api.todos().single { it.uid == created.uid }
             assertEquals("conflict", conflicted.syncStatus)
+            val pair = api.conflicts().single { it.objectId == conflicted.objectId }
+            assertEquals("stale", pair.localSummary)
+            assertEquals("$name-2", pair.remoteSummary)
             api.resolveConflict(conflicted.objectId, keepLocal = false)
             val restored = api.todos().single { it.uid == created.uid }
             assertEquals("$name-2", restored.summary)

@@ -9,6 +9,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -29,6 +31,7 @@ data class EventDraft(
     val location: String = "",
     val description: String = "",
     val entireSeries: Boolean = false,
+    val reminders: List<Int> = original?.reminderMinutes.orEmpty(),
 ) : Draft {
     override val isNew get() = original == null
     val validTimes get() = if (allDay) end.toLocalDate() >= start.toLocalDate() else end > start
@@ -92,6 +95,9 @@ fun eventPayload(draft: EventDraft, zone: ZoneId): JsonObject = buildJsonObject 
     if (draft.summary != before?.summary) put("summary", draft.summary.trim())
     if (draft.location != before?.location.orEmpty()) put("location", draft.location.trim().ifEmpty { null })
     if (draft.description != before?.description.orEmpty()) put("description", draft.description.trim().ifEmpty { null })
+    if (draft.reminders != before?.reminders.orEmpty()) {
+        putJsonArray("reminderMinutes") { draft.reminders.forEach { add(it) } }
+    }
     if (timesChanged(draft, zone)) {
         put("isAllDay", draft.allDay)
         put("timezone", zone.id)

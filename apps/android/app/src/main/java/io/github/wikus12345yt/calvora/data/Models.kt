@@ -46,6 +46,7 @@ data class EventOccurrence(
     val endUtcMs: Long,
     val isRecurring: Boolean,
     val recurrenceId: String? = null,
+    val reminderMinutes: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -85,3 +86,17 @@ internal data class ErrorBody(val error: ErrorDetail)
 
 @Serializable
 internal data class ErrorDetail(val code: String, val message: String)
+
+@Serializable
+data class Conflict(
+    val objectId: String,
+    val calendarId: String,
+    val localSummary: String?,
+    val remoteSummary: String?,
+    val localIcs: String,
+    val remoteIcs: String?,
+    val remoteEtag: String?,
+)
+
+@Serializable
+internal data class ConflictList(val conflicts: List<Conflict>)

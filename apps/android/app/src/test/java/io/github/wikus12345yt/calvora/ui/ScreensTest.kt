@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import io.github.wikus12345yt.calvora.data.CalendarInfo
+import io.github.wikus12345yt.calvora.data.Conflict
 import io.github.wikus12345yt.calvora.data.EventOccurrence
 import io.github.wikus12345yt.calvora.data.Todo
 import java.io.File
@@ -64,6 +65,7 @@ class ScreensTest {
             model.mutable.value = UiState(
                 signedIn = true, loaded = true, zone = zone,
                 calendars = mapOf("c" to CalendarInfo("c", "Praca", "#16a34a", true, true, false, true)),
+                selected = today, monthDays = agendaDays(events, zone, today),
                 days = agendaDays(events, zone, today),
                 todos = listOf(todo("x", "Zapłacić rachunek", -2), todo("y", "Zakupy", 3), todo("z", "Gotowe", 0, "COMPLETED")),
             )
@@ -127,5 +129,31 @@ class ScreensTest {
         rule.onNodeWithText("Anuluj").performClick()
         rule.waitForIdle()
         assertNull(model.state.value.editor)
+    }
+
+    @Test fun `month shows selected events and creates on tapped day`() {
+        show()
+        rule.onNodeWithText("Miesiąc").performClick()
+        rule.onNodeWithText("Urodziny Ani").assertExists()
+        save("month")
+        rule.onNodeWithText("17").performClick()
+        rule.onNodeWithText("Nowe wydarzenie").performClick()
+        rule.waitForIdle()
+        val draft = model.state.value.editor!!.draft as EventDraft
+        org.junit.Assert.assertEquals(today.withDayOfMonth(17), draft.start.toLocalDate())
+    }
+
+    @Test fun `conflict choice requires confirmation and can be cancelled`() {
+        show()
+        rule.runOnIdle {
+            model.mutable.value = model.mutable.value.copy(conflicts = listOf(
+                Conflict("a", "c", "Local", "Remote", "ics1", "ics2", "e")))
+        }
+        rule.onNodeWithText("Sprawdź konflikty (1)").performClick()
+        rule.onNodeWithText("CalDAV: Remote").assertIsDisplayed()
+        rule.onNodeWithText("Zachowaj wersję Calvory").performClick()
+        rule.onNodeWithText("OK").assertIsDisplayed()
+        rule.onNodeWithText("Anuluj").performClick()
+        rule.onNodeWithText("Sprawdź konflikty (1)").assertIsDisplayed()
     }
 }

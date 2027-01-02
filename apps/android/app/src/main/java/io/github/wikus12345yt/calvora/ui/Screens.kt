@@ -129,21 +129,26 @@ private fun ConnectScreen(state: UiState, model: AppViewModel) {
 @Composable
 private fun HomeScreen(state: UiState, model: AppViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    Scaffold(floatingActionButton = { AddButton(tab == 1, state, model) }, topBar = {
+    Scaffold(floatingActionButton = { AddButton(tab == 1, state, model, state.selected.takeIf { tab == 2 }) }, topBar = {
         TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = {
             TextButton(onClick = model::logout, enabled = !state.busy) { Text(stringResource(R.string.sign_out)) }
         })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             PrimaryTabRow(tab) {
-                listOf(R.string.agenda, R.string.tasks).forEachIndexed { index, label ->
+                listOf(R.string.agenda, R.string.tasks, R.string.month).forEachIndexed { index, label ->
                     Tab(tab == index, onClick = { tab = index }, text = { Text(stringResource(label)) },
                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             ErrorText(state, model)
+            if (state.conflicts.isNotEmpty()) ConflictPanel(state, model)
             PullToRefreshBox(state.busy, onRefresh = { model.refresh() }, Modifier.fillMaxSize()) {
-                if (tab == 0) AgendaList(state, model) else TodoList(state, model)
+                when (tab) {
+                    0 -> AgendaList(state, model)
+                    1 -> TodoList(state, model)
+                    else -> MonthScreen(state, model)
+                }
             }
         }
     }
@@ -170,11 +175,12 @@ private fun AgendaList(state: UiState, model: AppViewModel) {
 }
 
 @Composable
-private fun EventRow(event: EventOccurrence, state: UiState, model: AppViewModel) {
+internal fun EventRow(event: EventOccurrence, state: UiState, model: AppViewModel) {
     val calendar = state.calendars[event.calendarId]
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .clickable(enabled = calendar?.readOnly == false && event.syncStatus == "synced") { model.openEvent(event) }
+            .clickable(enabled = !state.busy && calendar?.readOnly == false && event.syncStatus == "synced" &&
+                state.conflicts.none { it.objectId == event.objectId }) { model.openEvent(event) }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -209,7 +215,8 @@ private fun TodoList(state: UiState, model: AppViewModel) {
 @Composable
 private fun TodoRow(todo: Todo, state: UiState, now: Instant, model: AppViewModel) {
     val done = todo.status == "COMPLETED"
-    val writable = state.calendars[todo.calendarId]?.readOnly == false && todo.syncStatus == "synced"
+    val writable = !state.busy && state.conflicts.none { it.objectId == todo.objectId } &&
+        state.calendars[todo.calendarId]?.readOnly == false && todo.syncStatus == "synced"
     val title = todo.summary.ifBlank { stringResource(R.string.untitled) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = writable) { model.openTodo(todo) }
@@ -247,9 +254,9 @@ private fun calendarColor(hex: String?): Color = try {
 }
 
 @Composable
-private fun AddButton(task: Boolean, state: UiState, model: AppViewModel) {
+private fun AddButton(task: Boolean, state: UiState, model: AppViewModel, date: LocalDate?) {
     if (writableCalendars(state, task).isEmpty()) return
-    ExtendedFloatingActionButton(onClick = { model.newDraft(task) }) {
+    ExtendedFloatingActionButton(onClick = { if (!state.busy) model.newDraft(task, date) }) {
         Text(stringResource(if (task) R.string.new_task else R.string.new_event))
     }
 }

@@ -23,7 +23,6 @@
     <string name="error_server_url">Enter a valid HTTPS address of your Calvora server.</string>
     <string name="error_session">Your session has expired. Sign in again.</string>
     <string name="error_network">Could not reach the server. Check the address and your connection.</string>
-    <string name="error_conflict">This item changed on the server. Resolve the conflict in the web app.</string>
     <string name="new_event">New event</string>
     <string name="edit_event">Edit event</string>
     <string name="new_task">New task</string>
@@ -51,4 +50,27 @@
     <string name="delete_series_question">Delete the entire series, including all occurrences?</string>
     <string name="delete_task_question">Delete this task?</string>
     <string name="error_times">The end must be after the start.</string>
+    <string name="month">Month</string>
+    <string name="prev_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="go_today">Today</string>
+    <string name="empty_day">No events on this day.</string>
+    <string name="event_count">%1$s · Events: %2$d</string>
+    <string name="conflicts">Review conflicts (%1$d)</string>
+    <string name="compare">Compare versions</string>
+    <string name="local_item">Calvora: %1$s</string>
+    <string name="remote_item">CalDAV: %1$s</string>
+    <string name="details">Show / hide iCalendar data</string>
+    <string name="keep_remote">Keep CalDAV version</string>
+    <string name="keep_local">Keep Calvora version</string>
+    <string name="replace_remote">Replace the entire CalDAV item with the saved Calvora version?</string>
+    <string name="replace_local">Discard local changes and use the CalDAV version?</string>
+    <string name="changed_again">The versions changed. Please compare again.</string>
+    <string name="error_conflict">This item changed. Review conflicts or refresh the calendar.</string>
+    <string name="reminders">Calendar reminders</string>
+    <string name="reminder_hint">Saved in CalDAV. Use a notification app connected to your calendar for alerts.</string>
+    <string name="reminder_add">Add reminder</string>
+    <string name="reminder_remove">Remove</string>
+    <string name="at_start">At start</string>
+    <string name="before_start">%1$d min before</string>
 </resources>

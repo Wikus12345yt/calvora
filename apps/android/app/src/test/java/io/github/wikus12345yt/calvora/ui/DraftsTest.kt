@@ -88,4 +88,22 @@ class DraftsTest {
             todoPayload(timed.copy(dueDate = null, dueTime = null), warsaw),
         )
     }
+
+    @Test fun `preserve custom reminders unless modified and allow clearing`() {
+        val original = event("2027-01-02T09:00:00Z", "2027-01-02T10:00:00Z").copy(reminderMinutes = listOf(17))
+        val draft = eventDraft(original, warsaw)
+        assertEquals(listOf(17), draft.reminders)
+        assertFalse(eventPayload(draft.copy(summary = "Edit"), warsaw).containsKey("reminderMinutes"))
+        assertEquals("[]", eventPayload(draft.copy(reminders = emptyList()), warsaw)["reminderMinutes"].toString())
+        assertEquals("[17,0]", eventPayload(draft.copy(reminders = listOf(17, 0)), warsaw)["reminderMinutes"].toString())
+    }
+
+    @Test fun `month respects week start leap days and six row months`() {
+        val leap = monthCells(LocalDate.of(2028, 2, 1), java.time.DayOfWeek.MONDAY)
+        assertEquals(29, leap.filterNotNull().size)
+        assertEquals(1, leap[1]?.dayOfMonth)
+        val six = monthCells(LocalDate.of(2026, 8, 17), java.time.DayOfWeek.SUNDAY)
+        assertEquals(42, six.size)
+        assertEquals(31, six[36]?.dayOfMonth)
+    }
 }

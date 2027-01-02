@@ -110,4 +110,12 @@ class CalvoraApiTest {
             assertNull(bad, parseServerUrl(bad))
         }
     }
+
+    @Test fun `conflict endpoint supports unavailable remote data`() = runBlocking {
+        reply(200, """{"conflicts":[{"objectId":"o","calendarId":"c","localSummary":"Local","remoteSummary":null,"remoteEtag":null,"localIcs":"A","remoteIcs":null,"uid":"u"}]}""")
+        val conflict = api.conflicts().single()
+        assertEquals("/api/conflicts", server.takeRequest().url.encodedPath)
+        assertNull(conflict.remoteIcs)
+        assertEquals("Local", conflict.localSummary)
+    }
 }

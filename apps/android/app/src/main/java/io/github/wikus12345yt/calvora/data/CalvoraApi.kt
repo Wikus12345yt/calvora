@@ -108,6 +108,8 @@ class CalvoraApi(private val baseUrl: HttpUrl, private val tokens: TokenStore) {
         send("DELETE", url("todos", todo.uid, query = query)) { _, _ -> }
     }
 
+    suspend fun conflicts(): List<Conflict> = get<ConflictList>(url("conflicts")).conflicts
+
     suspend fun resolveConflict(objectId: String, keepLocal: Boolean) {
         val body = """{"resolution":"${if (keepLocal) "keep_local" else "keep_remote"}"}"""
         send("POST", url("conflicts", objectId, "resolve"), body) { _, _ -> }

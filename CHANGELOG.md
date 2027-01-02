@@ -22,7 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Set a due date and an optional due time for a task. Without a time, the deadline is saved as an all-day date.
 - Agenda view in the web app: 14 days of events grouped by day (`A`). It is not saved as the default view.
 - Bottom navigation on phones for calendars, search, tasks and new events.
-- Native Android app (development preview, `apps/android`) written in Kotlin with Jetpack Compose. It connects to a Calvora server over HTTPS, shows an agenda and tasks, and creates, edits and deletes events and tasks.
+- Native Android app (development preview, `apps/android`) written in Kotlin with Jetpack Compose. It connects to a Calvora server over HTTPS, shows an agenda, month and tasks, and creates, edits and deletes events and tasks. Compare and resolve sync conflicts and edit CalDAV reminders (no device notifications yet).
 - Ask before discarding unsaved event changes, deleting an entire series or changing the start of an entire series.
 
 ### Fixed
