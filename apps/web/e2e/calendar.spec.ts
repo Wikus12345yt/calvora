@@ -3,20 +3,39 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 const browserOptions = { baseURL: 'http://127.0.0.1:5173', timezoneId: 'Europe/Warsaw' };
 test.use(browserOptions);
 
+// The suite can reach the server's login limit, so honor Retry-After once.
+async function submitLogin(page: Page) {
+  const submit = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith('/api/auth/connect'));
+    await page.getByRole('button', { name: 'Connect CalDAV Account' }).click();
+    return response;
+  };
+  let response = await submit();
+  if (response.status() === 429) {
+    test.setTimeout(120_000);
+    await new Promise(resolve => setTimeout(resolve, (Number(response.headers()['retry-after']) + 1) * 1000));
+    response = await submit();
+  }
+  expect(response.status()).toBe(200);
+  return response;
+}
+
 async function connect(page: Page) {
   await page.goto('/');
   await expect(page.getByLabel('CalDAV Server URL')).toHaveValue('http://radicale:5232/');
   await page.getByLabel('Username').fill('testuser');
   await page.getByLabel('Password').fill('testpass');
   await page.getByLabel('Display Timezone').selectOption('Europe/Warsaw');
-  await page.getByRole('button', { name: 'Connect CalDAV Account' }).click();
+  const response = await submitLogin(page);
   await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
+  return response;
 }
 
 async function login(page: Page) {
-  await connect(page);
+  const response = await connect(page);
   await expect(page.getByLabel('Toggle Calvora Dev')).toBeVisible();
   await expect(page.getByLabel('Timezone', { exact: true })).toHaveValue('Europe/Warsaw');
+  return response;
 }
 
 // Wait for the write itself: optimistic DOM changes alone are not proof of persistence.
@@ -928,7 +947,7 @@ test('does not reopen the previous session’s editor after a background sign-ou
   // Reconnect without reloading: a page reload would mask any stale component state.
   await page.getByLabel('Username').fill('testuser');
   await page.getByLabel('Password').fill('testpass');
-  await page.getByRole('button', { name: 'Connect CalDAV Account' }).click();
+  await submitLogin(page);
   await expect(page.getByRole('button', { name: 'Disconnect' })).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await page.request.post('/api/auth/logout');
@@ -938,9 +957,8 @@ test('search opens an event outside the current week and focuses a completed tas
   await page.clock.install();
   const term = `Łódź ${crypto.randomUUID().slice(0, 8)}`;
   const task = `Pack for ${term}`;
-  const connected = page.waitForResponse(r => r.url().endsWith('/api/auth/connect'));
-  await login(page);
-  const { calendars } = await (await connected).json() as {
+  const connected = await login(page);
+  const { calendars } = await connected.json() as {
     calendars: Array<{ id: string; displayName: string }>;
   };
   const calendarId = calendars.find(c => c.displayName === 'Calvora Dev')!.id;
@@ -1083,9 +1101,7 @@ test.describe('compact layout', () => {
   test('keeps timed events readable and selectable on a narrow phone', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await page.clock.setFixedTime(new Date('2026-10-14T10:00:00+02:00'));
-    const connected = page.waitForResponse(r => r.url().endsWith('/api/auth/connect'));
-    await connect(page);
-    const { calendars } = await (await connected).json() as {
+    const { calendars } = await (await connect(page)).json() as {
       calendars: Array<{ id: string; displayName: string; visible: boolean }>;
     };
     const calendar = calendars.find(c => c.displayName === 'Calvora Dev' && c.visible);
