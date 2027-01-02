@@ -22,8 +22,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Set a due date and an optional due time for a task. Without a time, the deadline is saved as an all-day date.
 - Agenda view in the web app: 14 days of events grouped by day (`A`). It is not saved as the default view.
 - Bottom navigation on phones for calendars, search, tasks and new events.
-- Native Android app (development preview, `apps/android`) written in Kotlin with Jetpack Compose. It connects to a Calvora server over HTTPS, shows an agenda, month and tasks, and creates, edits and deletes events and tasks. Create recurring events with a date preview, compare and resolve sync conflicts and edit CalDAV reminders (no device notifications yet).
-- Ask before discarding unsaved event changes, deleting an entire series or changing the start of an entire series.
+- Native Android app (development preview, `apps/android`) written in Kotlin with Jetpack Compose. It connects to a Calvora server over HTTPS, shows an agenda, month and tasks, and creates, edits and deletes events and tasks. Create recurring events with a date preview, compare and resolve sync conflicts and edit CalDAV reminders.
+- Android dev.4: opt in to local event reminders and background sync about every 30 minutes. Notifications contain no event details and are hidden on the lock screen. Signing out, an expired session or connecting another account turns them off. Android may delay or skip reminders to save power.
+- Agenda also lists overdue and due tasks, with quick completion and scheduling without dragging, and moves by a week.
+- Filter overdue tasks, sort tasks, and edit priority, categories and completion percentage.
+- Filter search by calendar, type, status and date, sort by relevance or date and load more than 30 results. Type `calendar:`, `after:`, `type:` or `status:` in the search box.
+- Build recurrence rules with weekdays, positions such as the last Friday or the first working day, and an end date. Preview the first five dates. Rules the form cannot show stay unchanged.
+- Duplicate an event or a series, and move events to another calendar. The original is deleted only after the copy is confirmed. Meetings with participants cannot be moved.
+- Compare conflicting versions side by side, keep both, and handle items deleted on the server.
+- Reorder calendars, show only one, and choose default calendars for new events and tasks. These settings are saved in the current browser.
+- Android dev.5: hourly day and week views, search, calendar visibility, event duplication, display preferences, default calendars, side-by-side conflicts and editing of simple series rules.
+- Ask before discarding unsaved event or task changes, deleting an entire series, or changing its start or recurrence. Series confirmations list example dates.
 
 ### Fixed
 - Preserve literal percent escapes in event and task UIDs when editing, deleting or scheduling them.
@@ -36,7 +45,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Keep deleted and edited occurrences matched to their series when the whole series moves. Previously, deleted occurrences could return and rescheduled ones could appear twice.
 - Keep the duration of an edited occurrence when the series uses `DURATION` instead of `DTEND`.
 - Keep the due time of a task when editing its other fields, and show all-day deadlines on the same date in every timezone.
-- Keep the text of a new task when saving fails.
+- Keep the text of a new task when saving fails. Retrying after a lost response no longer creates a duplicate.
+- Keep task drafts when the tasks panel closes or the layout changes, and do not sign out while a change is being saved.
+- Return focus to the button that opened a drawer, and show the full timezone name on phones.
+- Include the last day of a series that ends on a date, in every timezone.
+- Refuse recurrence rules that can never occur, and no longer hang when another app has stored one.
+- Resolve a conflict against the current server version. Previously, accepting an item deleted on the server failed.
 - Fill the whole Month view when a month spans fewer than six weeks.
 
 ## [0.2.0] - 2027-01-01

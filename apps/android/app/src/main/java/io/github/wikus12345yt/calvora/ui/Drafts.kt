@@ -32,9 +32,15 @@ data class EventDraft(
     val description: String = "",
     val entireSeries: Boolean = false,
     val reminders: List<Int> = original?.reminderMinutes.orEmpty(),
-    val repeat: RepeatRule? = null,
+    val repeat: RepeatRule? = original?.rrule?.let(RepeatRule::parse),
+    /** Picks the second pass of an hour that is repeated when clocks go back. */
+    val laterOffset: Boolean = false,
+    /** The event that a new one was duplicated from. Its untouched times are reused exactly. */
+    val source: EventOccurrence? = original,
 ) : Draft {
     override val isNew get() = original == null
+    val canRepeat get() = original?.isRecurring != true || entireSeries && original.rrule?.let(RepeatRule::parse) != null
+    val repeatChanged get() = canRepeat && repeat != original?.rrule?.let(RepeatRule::parse)
     val validTimes get() = if (allDay) end.toLocalDate() >= start.toLocalDate() else end > start
 
     /** Moves the end along, so the event keeps its length. */
@@ -78,6 +84,49 @@ fun todoDraft(todo: Todo, zone: ZoneId): TodoDraft {
     )
 }
 
+/** A new event with the same content. A copied occurrence does not start another series. */
+internal fun duplicate(draft: EventDraft, original: EventOccurrence) = draft.copy(
+    original = null, source = original, entireSeries = false, repeat = draft.repeat.takeUnless { original.isRecurring },
+)
+
+/** Puts unsaved edits on top of a newer saved version, so saving again changes only the edited fields. */
+internal fun rebase(editor: EditorState, events: List<EventOccurrence>, todos: List<Todo>, zone: ZoneId): EditorState {
+    fun <T> pick(mine: T, before: T, theirs: T) = if (mine == before) theirs else mine
+    when (val draft = editor.draft) {
+        is EventDraft -> {
+            val old = draft.original ?: return editor
+            val saved = events.filter { it.objectId == old.objectId && it.syncStatus == "synced" }
+            // Moving a whole series also changes the identifiers of its occurrences.
+            val new = saved.firstOrNull { it.id == old.id }
+                ?: saved.firstOrNull { eventDraft(it, zone).start == draft.start } ?: return editor
+            if (new == old) return editor
+            val before = eventDraft(old, zone)
+            val initial = eventDraft(new, zone).copy(entireSeries = draft.entireSeries)
+            val times = if (timesChanged(draft, zone)) draft else initial
+            return EditorState(initial, initial.copy(
+                summary = pick(draft.summary, before.summary, initial.summary),
+                allDay = times.allDay, start = times.start, end = times.end,
+                location = pick(draft.location, before.location, initial.location),
+                description = pick(draft.description, before.description, initial.description),
+                reminders = pick(draft.reminders, before.reminders, initial.reminders),
+                repeat = if (initial.canRepeat) pick(draft.repeat, before.repeat, initial.repeat) else initial.repeat,
+            ))
+        }
+        is TodoDraft -> {
+            val old = draft.original ?: return editor
+            val new = todos.firstOrNull { it.objectId == old.objectId && it.syncStatus == "synced" && it != old } ?: return editor
+            val before = todoDraft(old, zone)
+            val initial = todoDraft(new, zone)
+            val due = if (draft.dueDate != before.dueDate || draft.dueTime != before.dueTime) draft else initial
+            return EditorState(initial, initial.copy(
+                summary = pick(draft.summary, before.summary, initial.summary),
+                description = pick(draft.description, before.description, initial.description),
+                dueDate = due.dueDate, dueTime = due.dueTime,
+            ))
+        }
+    }
+}
+
 fun timesChanged(draft: EventDraft, zone: ZoneId): Boolean {
     val before = eventDraft(draft.original ?: return true, zone)
     return draft.allDay != before.allDay || draft.start != before.start || draft.end != before.end
@@ -86,7 +135,7 @@ fun timesChanged(draft: EventDraft, zone: ZoneId): Boolean {
 /** Sends only edited fields: an untouched occurrence date would otherwise move the whole series. */
 fun eventPayload(draft: EventDraft, zone: ZoneId): JsonObject = buildJsonObject {
     val event = draft.original
-    if (event == null) draft.repeat?.let { put("rrule", it.ical()) }
+    if (draft.repeatChanged) put("rrule", draft.repeat?.ical())
     val before = event?.let { eventDraft(it, zone) }
     put("calendarId", draft.calendarId)
     if (event != null) {
@@ -108,9 +157,9 @@ fun eventPayload(draft: EventDraft, zone: ZoneId): JsonObject = buildJsonObject 
             put("end", draft.end.toLocalDate().plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toString())
         } else {
             // Reuse untouched instants, because a local time is ambiguous when clocks go back.
-            val timed = before?.takeIf { !it.allDay }
-            put("start", instant(draft.start, zone, timed?.start, event?.startUtcMs).toString())
-            put("end", instant(draft.end, zone, timed?.end, event?.endUtcMs).toString())
+            val timed = draft.source?.takeIf { !it.isAllDay }?.let { eventDraft(it, zone) }
+            put("start", instant(draft.start, zone, timed?.start, draft.source?.startUtcMs, draft.laterOffset).toString())
+            put("end", instant(draft.end, zone, timed?.end, draft.source?.endUtcMs, draft.laterOffset).toString())
         }
     }
 }
@@ -141,5 +190,6 @@ fun todoPayload(draft: TodoDraft, zone: ZoneId): JsonObject = buildJsonObject {
 private fun localTime(utcMs: Long, zone: ZoneId): LocalDateTime =
     LocalDateTime.ofInstant(Instant.ofEpochMilli(utcMs), zone)
 
-private fun instant(value: LocalDateTime, zone: ZoneId, before: LocalDateTime?, beforeMs: Long?): Instant =
-    if (value == before && beforeMs != null) Instant.ofEpochMilli(beforeMs) else value.atZone(zone).toInstant()
+private fun instant(value: LocalDateTime, zone: ZoneId, before: LocalDateTime?, beforeMs: Long?, later: Boolean): Instant =
+    if (value == before && beforeMs != null) Instant.ofEpochMilli(beforeMs)
+    else value.atZone(zone).let { if (later) it.withLaterOffsetAtOverlap() else it }.toInstant()

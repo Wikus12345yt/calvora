@@ -7,20 +7,39 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import io.github.wikus12345yt.calvora.data.CalendarInfo
 import io.github.wikus12345yt.calvora.data.Conflict
 import io.github.wikus12345yt.calvora.data.EventOccurrence
 import io.github.wikus12345yt.calvora.data.Todo
 import java.io.File
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.temporal.TemporalAdjusters
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,6 +110,13 @@ class ScreensTest {
         show(signedIn = false)
         rule.onNodeWithText("Połącz").assertIsNotEnabled()
         save("connect")
+    }
+
+    @Test fun `alerts are off by default and explain delivery limits`() {
+        show()
+        rule.onNodeWithText("Alerty").performClick()
+        rule.onNodeWithText("Sprawdzanie widocznych kalendarzy", substring = true).assertIsDisplayed()
+        org.junit.Assert.assertFalse(model.alerts.enabled)
     }
 
     @Test fun `shows agenda and tasks`() {
@@ -173,5 +199,136 @@ class ScreensTest {
         rule.onNodeWithText("Nigdy").performClick()
         rule.waitForIdle()
         assertNull(draft().repeat)
+    }
+
+    private fun saveDialog(name: String) = File("build/screens/$name.png").outputStream().use {
+        rule.onNode(isDialog()).captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+    }
+
+    private fun openDay() {
+        rule.onNodeWithText("Dzień").performClick()
+        rule.waitForIdle()
+    }
+
+    private fun label(hour: Int) = "Dodaj wydarzenie: ${today.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))}, %02d:00".format(hour)
+
+    @Test fun `day view creates in an empty hour and edits a tapped event`() {
+        show()
+        openDay()
+        rule.onNodeWithText("Urodziny Ani").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Aktualna godzina", substring = true).assertExists()
+        rule.onNodeWithContentDescription(label(11)).performScrollTo().performClick()
+        rule.waitForIdle()
+        val draft = model.state.value.editor!!.draft as EventDraft
+        assertEquals(today.atTime(11, 0), draft.start)
+        rule.runOnIdle { model.closeEditor() }
+        openDay()
+        rule.onNodeWithText("Spotkanie", substring = true).performScrollTo()
+        save("day")
+        rule.onNodeWithText("Spotkanie", substring = true).performClick()
+        rule.waitForIdle()
+        assertEquals("b", (model.state.value.editor!!.draft as EventDraft).original?.id)
+    }
+
+    @Test fun `a read-only event does not open the hour below it`() {
+        show()
+        rule.runOnIdle {
+            val state = model.mutable.value
+            val mine = state.calendars.getValue("c")
+            model.mutable.value = state.copy(calendars = mapOf("c" to mine.copy(readOnly = true), "d" to mine.copy(id = "d")))
+        }
+        openDay()
+        rule.onNodeWithText("Spotkanie", substring = true).performScrollTo().performTouchInput { click() }
+        rule.waitForIdle()
+        assertNull(model.state.value.editor)
+    }
+
+    @Test fun `swipes between days and weeks`() {
+        show()
+        openDay()
+        val middle = today.withDayOfMonth(14)
+        rule.runOnIdle { model.mutable.value = model.mutable.value.copy(selected = middle) }
+        rule.onNodeWithContentDescription("Następny dzień").assertIsDisplayed()
+        rule.onRoot().performTouchInput { swipeLeft() }
+        rule.runOnIdle { assertEquals(middle.plusDays(1), model.state.value.selected) }
+        rule.onRoot().performTouchInput { swipeRight() }
+        rule.runOnIdle { assertEquals(middle, model.state.value.selected) }
+        rule.onNodeWithText("Tydzień").performClick()
+        rule.onRoot().performTouchInput { swipeLeft() }
+        rule.runOnIdle { assertEquals(middle.plusDays(7), model.state.value.selected) }
+    }
+
+    @Test fun `week starts on the chosen day and uses the chosen clock`() {
+        show()
+        rule.onNodeWithContentDescription("Więcej opcji").performClick()
+        rule.onNodeWithText("Preferencje").performClick()
+        rule.onNodeWithText("Początek tygodnia: Automatycznie").performClick()
+        rule.onNodeWithText("niedziela").performClick()
+        rule.onNodeWithText("Format godziny: Automatycznie").performClick()
+        rule.onNodeWithText("12-godzinny").performClick()
+        saveDialog("preferences")
+        rule.onNodeWithText("Zamknij").performClick()
+        assertEquals(Preferences(weekStart = DayOfWeek.SUNDAY, hour24 = false), model.state.value.prefs)
+        rule.onNodeWithText("9:00 AM", substring = true).assertExists()
+        rule.onNodeWithText("Tydzień").performClick()
+        val sunday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+        rule.onNodeWithText(sunday.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), substring = true).assertIsDisplayed()
+        save("week")
+    }
+
+    @Test fun `duplicate opens an unsaved copy that can be saved unchanged`() {
+        show()
+        rule.onNodeWithText("Wizyta u lekarza").performClick()
+        rule.onNodeWithText("Duplikuj").performScrollTo().performClick()
+        rule.onNodeWithText("Nowe wydarzenie").assertIsDisplayed()
+        rule.onNodeWithText("Zapisz").assertIsEnabled()
+        val editor = model.state.value.editor!!
+        assertEquals(editor.initial, editor.draft)
+        assertEquals("Wizyta u lekarza", editor.draft.summary)
+        assertTrue(editor.draft.isNew)
+    }
+
+    @Test fun `compares conflict versions above an open draft`() {
+        show()
+        fun ics(title: String, hour: String) = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20270715T${hour}0000Z\nDURATION:PT1H\n" +
+            "SUMMARY:$title\nLOCATION:Sala 2\nEND:VEVENT\nEND:VCALENDAR"
+        rule.onNodeWithText("Wizyta u lekarza").performClick()
+        rule.onNodeWithText("Wizyta u lekarza").performTextReplacement("Dentysta")
+        rule.runOnIdle {
+            model.mutable.value = model.mutable.value.copy(conflicts = listOf(
+                Conflict("other", "c", "X", "Y", "ics1", null, "e"),
+                Conflict("d", "c", "Dentysta", "Okulista", ics("Dentysta", "07"), ics("Okulista", "09"), "e")))
+        }
+        rule.onNodeWithText("Sprawdź konflikty (2)").performClick()
+        rule.onNodeWithText("Okulista").assertIsDisplayed()
+        rule.onNodeWithText("Tytuł · różnica").assertIsDisplayed()
+        rule.onNodeWithText("15 lip 2027, 11:00").assertIsDisplayed()
+        saveDialog("compare")
+        rule.onNodeWithText("Następny konflikt").performClick()
+        rule.onNodeWithText("CalDAV: ta wersja jest niedostępna", substring = true).assertExists()
+        rule.onNode(hasText("Anuluj") and hasAnyAncestor(isDialog())).performClick()
+        rule.waitForIdle()
+        assertEquals("Dentysta", model.state.value.editor!!.draft.summary)
+    }
+
+    @Test fun `series rule can be edited only for the whole series and only if supported`() {
+        show()
+        fun open(rrule: String) = rule.runOnIdle {
+            model.openEvent(event("s", "Seria", 0, 9).copy(isRecurring = true, rrule = rrule))
+        }
+        open("FREQ=DAILY;COUNT=7")
+        rule.onNodeWithText("Powtarzaj: Codziennie").performScrollTo().assertHasNoClickAction()
+        rule.onNodeWithText("Zmień całą serię").performScrollTo().performClick()
+        rule.onNodeWithText("Liczba wystąpień: 7").performScrollTo().assertHasClickAction()
+        rule.onNodeWithText("Powtarzaj: Codziennie").performScrollTo().performClick()
+        rule.onNodeWithText("Co tydzień").performClick()
+        rule.onNodeWithText("Zapisz").performClick()
+        rule.onNodeWithText("Zmienić powtarzanie całej serii?", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Powtarzaj: FREQ", substring = true).assertDoesNotExist()
+        rule.runOnIdle { model.closeEditor() }
+        rule.waitForIdle()
+        open("FREQ=MONTHLY;BYDAY=-1FR")
+        rule.onNodeWithText("Zmień całą serię").performScrollTo().performClick()
+        rule.onNodeWithText("Powtarzaj: FREQ=MONTHLY;BYDAY=-1FR", substring = true).performScrollTo().assertHasNoClickAction()
     }
 }

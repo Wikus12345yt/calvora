@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.wikus12345yt.calvora"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.1.0-dev.3"
+        versionCode = 5
+        versionName = "0.1.0-dev.5"
     }
     buildFeatures { compose = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
@@ -28,6 +28,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.work:work-runtime:2.12.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
@@ -38,5 +39,6 @@ dependencies {
     testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("androidx.work:work-testing:2.12.0")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
 }

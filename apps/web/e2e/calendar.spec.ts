@@ -169,6 +169,7 @@ test.describe('calendar editors', () => {
       });
       await modal.getByRole('button', { name: 'Delete', exact: true }).click();
       expect(await confirmation).toContain('Delete the entire series');
+      expect(await confirmation).toContain('2027-01-13 10:00');
       await modal.getByPlaceholder('Add title').fill(`${summary} renamed`);
       await write(page, 'PATCH', 'events/', () => modal.getByRole('button', { name: 'Save Changes' }).click());
       const { occurrences } = await (await page.request.get('/api/events', { params: {
@@ -230,6 +231,26 @@ test.describe('calendar editors', () => {
     }
   });
 
+  test('keeps task drafts across resizing, Escape and a cancelled sign-out', async ({ page }) => {
+    await page.goto('/');
+    const input = page.getByPlaceholder('Add a task...');
+    await input.fill('Private draft');
+    await page.setViewportSize({ width: 360, height: 740 });
+    const zone = page.getByLabel('Timezone', { exact: true });
+    await expect(zone).toHaveValue('Europe/Warsaw');
+    expect(await zone.evaluate(el => el.clientWidth)).toBeGreaterThan(300);
+    const tasks = page.getByRole('button', { name: 'Show tasks sidebar' });
+    await tasks.click();
+    await expect(input).toHaveValue('Private draft');
+    await page.keyboard.press('Escape');
+    await expect(tasks).toBeFocused();
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.getByTitle('Disconnect (testuser)').click();
+    await tasks.click();
+    await expect(input).toHaveValue('Private draft');
+    await input.clear();
+  });
+
   test('preserves task draft after a failed create and allows retry', async ({ page }) => {
     await page.goto('/');
     const input = page.getByPlaceholder('Add a task...');
@@ -251,6 +272,58 @@ test.describe('calendar editors', () => {
       await expect(page.getByRole('group', { name: summary })).toHaveCount(1);
     } finally {
       await page.request.delete(`/api/todos/${encodeURIComponent(todo.uid)}`, { params: { calendarId: todo.calendarId } });
+    }
+  });
+
+  test('refuses to sign out while a write is in flight', async ({ page }) => {
+    await page.goto('/');
+    const input = page.getByPlaceholder('Add a task...');
+    await input.fill('Slow write');
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/todos', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      await held;
+      await route.fulfill({ status: 503, json: { error: { message: 'Unavailable' } } });
+    });
+    let logouts = 0;
+    page.on('request', r => { if (r.url().endsWith('/api/auth/logout')) logouts++; });
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await page.getByTitle('Disconnect (testuser)').click();
+    await expect(page.getByText('Wait for changes to finish saving.')).toBeVisible();
+    release();
+    await expect(page.getByText(/Could not create task/)).toBeVisible();
+    await expect(input).toHaveValue('Slow write');
+    expect(logouts).toBe(0);
+    await input.clear();
+  });
+
+  test('retries a committed task after losing the response without duplicating it', async ({ page }) => {
+    await page.goto('/');
+    const summary = 'Uncertain ' + crypto.randomUUID();
+    const input = page.getByPlaceholder('Add a task...');
+    await input.fill(summary);
+    const add = page.getByRole('button', { name: 'Add task' });
+    await page.route('**/api/todos', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const saved = await route.fetch();
+      expect(saved.status()).toBe(201);
+      await route.abort('failed');
+    });
+    try {
+      await add.click();
+      await expect(page.getByText(/Could not create task/)).toBeVisible();
+      await expect(input).toHaveValue(summary);
+      await page.unroute('**/api/todos');
+      await write(page, 'POST', 'todos', () => add.click());
+      await expect(input).toHaveValue('');
+      await page.reload();
+      await expect(page.getByRole('group', { name: summary })).toHaveCount(1);
+    } finally {
+      const { todos } = await (await page.request.get('/api/todos')).json();
+      for (const todo of todos) if (todo.summary === summary) {
+        await page.request.delete('/api/todos/' + encodeURIComponent(todo.uid), { params: { calendarId: todo.calendarId } });
+      }
     }
   });
 
@@ -905,8 +978,8 @@ test('search opens an event outside the current week and focuses a completed tas
     await expect(search).toBeHidden();
     await page.keyboard.press('/');
     await input.fill(term.toUpperCase());
-    await expect(search.getByRole('option')).toHaveCount(2);
-    const selected = search.getByRole('option', { selected: true });
+    await expect(search.getByRole('listbox').getByRole('option')).toHaveCount(2);
+    const selected = search.getByRole('listbox').getByRole('option', { selected: true });
     await expect(selected).toContainText('Event');
     await input.press('ArrowDown');
     await expect(selected).toContainText(task);
@@ -919,7 +992,7 @@ test('search opens an event outside the current week and focuses a completed tas
     await page.setViewportSize({ width: 360, height: 740 });
     await button.click();
     await input.fill(term);
-    await expect(search.getByRole('option')).toHaveCount(2);
+    await expect(search.getByRole('listbox').getByRole('option')).toHaveCount(2);
     await input.press('ArrowDown');
     await expect(selected).toContainText(task);
 
@@ -928,9 +1001,9 @@ test('search opens an event outside the current week and focuses a completed tas
     expect(removed.status()).toBe(200);
     eventRemoved = true;
     await page.clock.fastForward(121_000);
-    await expect(search.getByRole('option')).toHaveCount(1);
+    await expect(search.getByRole('listbox').getByRole('option')).toHaveCount(1);
     await expect(selected).toContainText(task);
-    await search.getByRole('option', { name: task }).click();
+    await search.getByRole('listbox').getByRole('option', { name: task }).click();
     await expect(page.getByRole('dialog', { name: 'Tasks' })).toBeVisible();
     await expect(row).toBeFocused();
     await expect(row).toBeInViewport();

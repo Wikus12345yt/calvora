@@ -122,4 +122,64 @@ class DraftsTest {
         val payload = eventPayload(old.copy(original = null, allDay = true, repeat = rule), warsaw)
         assertEquals(Json.parseToJsonElement("\"FREQ=WEEKLY;INTERVAL=2\""), payload["rrule"])
     }
+
+    @Test fun `reads only rules that the editor can represent`() {
+        assertEquals(RepeatRule(Frequency.WEEKLY, null), RepeatRule.parse("FREQ=WEEKLY"))
+        assertEquals(RepeatRule(Frequency.BIWEEKLY, 7), RepeatRule.parse("FREQ=WEEKLY;COUNT=7;INTERVAL=2"))
+        assertEquals(RepeatRule(Frequency.DAILY, null), RepeatRule.parse("FREQ=DAILY;INTERVAL=1;WKST=SU"))
+        for (rule in Frequency.entries.map { RepeatRule(it, 9) }) assertEquals(rule, RepeatRule.parse(rule.ical()))
+        for (bad in listOf("", "FREQ=BIWEEKLY", "FREQ=HOURLY", "FREQ=MONTHLY;INTERVAL=2", "FREQ=WEEKLY;BYDAY=MO",
+            "FREQ=DAILY;UNTIL=20270301", "FREQ=DAILY;COUNT=1", "FREQ=DAILY;COUNT=x", "FREQ=DAILY;FREQ=WEEKLY")) {
+            assertEquals(bad, null, RepeatRule.parse(bad))
+        }
+    }
+
+    @Test fun `sends an edited rule only for the whole series and never replaces an unsupported one`() {
+        fun series(rule: String?) =
+            eventDraft(event("2027-03-01T10:00:00Z", "2027-03-01T11:00:00Z", recurring = true).copy(rrule = rule), warsaw)
+        val simple = series("FREQ=DAILY;COUNT=5")
+        assertEquals(RepeatRule(Frequency.DAILY, 5), simple.repeat)
+        assertFalse(eventPayload(simple.copy(summary = "x", entireSeries = true), warsaw).containsKey("rrule"))
+        val edited = simple.copy(repeat = RepeatRule(Frequency.WEEKLY, 5))
+        assertFalse(eventPayload(edited, warsaw).containsKey("rrule"))
+        val payload = eventPayload(edited.copy(entireSeries = true), warsaw)
+        assertEquals("\"FREQ=WEEKLY;COUNT=5\"", payload["rrule"].toString())
+        assertFalse(payload.containsKey("start"))
+        assertEquals("null", eventPayload(simple.copy(entireSeries = true, repeat = null), warsaw)["rrule"].toString())
+        for (rule in listOf("FREQ=MONTHLY;BYDAY=-1FR", null)) {
+            val kept = series(rule).copy(entireSeries = true, summary = "x")
+            assertFalse(kept.canRepeat)
+            assertFalse(eventPayload(kept, warsaw).containsKey("rrule"))
+        }
+    }
+
+    @Test fun `duplicates an occurrence as one new event at the same instant`() {
+        // The second 02:30 of the autumn night.
+        val original = event("2027-10-31T01:30:00Z", "2027-10-31T02:30:00Z", recurring = true)
+            .copy(rrule = "FREQ=DAILY", location = "Room", reminderMinutes = listOf(17))
+        val copy = duplicate(eventDraft(original, warsaw).copy(summary = "Edited"), original)
+        assertTrue(copy.isNew)
+        check(
+            """{"calendarId":"c","summary":"Edited","location":"Room","reminderMinutes":[17],"isAllDay":false,
+            "timezone":"Europe/Warsaw","start":"2027-10-31T01:30:00Z","end":"2027-10-31T02:30:00Z"}""",
+            eventPayload(copy, warsaw),
+        )
+        // Only the end is in the repeated hour.
+        val late = event("2027-10-30T23:30:00Z", "2027-10-31T01:30:00Z")
+        assertTrue("\"end\":\"2027-10-31T01:30:00Z\"" in eventPayload(duplicate(eventDraft(late, warsaw), late), warsaw).toString())
+    }
+
+    @Test fun `rebase keeps edits and takes other fields from the newer version`() {
+        val old = event("2027-01-13T09:00:00Z", "2027-01-13T10:00:00Z").copy(location = "Old room")
+        val new = old.copy(etag = "e2", location = "New room", summary = "Theirs")
+        val editor = EditorState(eventDraft(old, warsaw), eventDraft(old, warsaw).copy(summary = "Mine"))
+        check("""{"calendarId":"c","etag":"e2","scope":"all","recurrenceId":null,"summary":"Mine"}""",
+            eventPayload(rebase(editor, listOf(new), emptyList(), warsaw).draft as EventDraft, warsaw))
+        assertEquals(editor, rebase(editor, listOf(new.copy(syncStatus = "conflict")), emptyList(), warsaw))
+        assertEquals(editor, rebase(editor, emptyList(), emptyList(), warsaw))
+        val task = todo("2027-01-13T14:30:00Z", false)
+        val edited = todoDraft(task, warsaw).let { EditorState(it, it.copy(dueTime = null)) }
+        check("""{"calendarId":"c","etag":"e2","due":"2027-01-13T00:00:00Z","dueIsAllDay":true}""",
+            todoPayload(rebase(edited, emptyList(), listOf(task.copy(etag = "e2", summary = "Theirs")), warsaw).draft as TodoDraft, warsaw))
+    }
 }

@@ -1,7 +1,8 @@
 import ICAL from 'ical.js';
 import type { EventStatus, RecurrenceEditScope, TodoStatus } from '@calvora/shared';
 import { setReminders } from './alarms.js';
-import { getDurationMs } from './recurrence.js';
+import { assertUsableRule, getDurationMs } from './recurrence.js';
+import { ValidationError } from '../services/errors.js';
 import {
   createUtcNowIcalTime,
   extractPropTimezone,
@@ -94,9 +95,18 @@ function bumpAuditMetadata(comp: ICAL.Component, nowMs: number): void {
   comp.updatePropertyWithValue('sequence', nextSeq);
 }
 
-function normalizeRruleValue(raw: string): ICAL.Recur {
-  const cleaned = raw.trim().replace(/^RRULE:/i, '');
-  return ICAL.Recur.fromString(cleaned);
+/** Call after DTSTART is set: whether a rule ever occurs depends on it. */
+function setRrule(comp: ICAL.Component, raw: string): void {
+  let rule: ICAL.Recur;
+  try {
+    rule = ICAL.Recur.fromString(raw.trim().replace(/^RRULE:/i, ''));
+  } catch {
+    throw new ValidationError('This recurrence rule is invalid or never occurs.');
+  }
+  const prop = comp.getFirstProperty('dtstart');
+  const start = prop?.getFirstValue();
+  if (start instanceof ICAL.Time) assertUsableRule(rule, start, extractPropTimezone(prop) ?? 'UTC');
+  comp.updatePropertyWithValue('rrule', rule);
 }
 
 export function createEventIcs(input: CreateEventIcsInput): string {
@@ -136,7 +146,7 @@ export function createEventIcs(input: CreateEventIcsInput): string {
     vevent.updatePropertyWithValue('status', input.status);
   }
   if (input.rrule) {
-    vevent.updatePropertyWithValue('rrule', normalizeRruleValue(input.rrule));
+    setRrule(vevent, input.rrule);
   }
   if (input.linkedTodoUid) {
     vevent.updatePropertyWithValue('x-calvora-todo-uid', input.linkedTodoUid);
@@ -221,7 +231,7 @@ function applyEventFields(
   if (patch.rrule !== undefined && !target.getFirstProperty('recurrence-id')) {
     target.removeAllProperties('rrule');
     if (patch.rrule !== null && patch.rrule.trim().length > 0) {
-      target.updatePropertyWithValue('rrule', normalizeRruleValue(patch.rrule));
+      setRrule(target, patch.rrule);
     }
   }
 }
@@ -484,23 +494,25 @@ export function mutateTodoIcs(rawIcs: string, patch: MutateTodoIcsPatch): string
   if (patch.priority !== undefined) {
     vtodo.updatePropertyWithValue('priority', patch.priority);
   }
-  if (patch.status !== undefined) {
-    vtodo.updatePropertyWithValue('status', patch.status);
-    if (patch.status === 'COMPLETED') {
-      vtodo.updatePropertyWithValue('completed', now);
-      if (patch.percentComplete === undefined) {
-        vtodo.updatePropertyWithValue('percent-complete', 100);
-      }
-    } else {
-      vtodo.removeAllProperties('completed');
-      if (patch.percentComplete === undefined && patch.status === 'NEEDS-ACTION') {
-        vtodo.updatePropertyWithValue('percent-complete', 0);
-      }
-    }
+  // STATUS, PERCENT-COMPLETE and COMPLETED describe one state: an explicit status wins,
+  // otherwise a changed percentage moves the task between states. Cancelled tasks stay cancelled.
+  const currentStatus = String(vtodo.getFirstPropertyValue('status') ?? 'NEEDS-ACTION').toUpperCase();
+  let { status, percentComplete } = patch;
+  if (status === undefined && percentComplete !== undefined && currentStatus !== 'CANCELLED') {
+    const implied = percentComplete === 100 ? 'COMPLETED'
+      : percentComplete > 0 ? 'IN-PROCESS'
+      : currentStatus === 'COMPLETED' ? 'NEEDS-ACTION' : currentStatus;
+    if (implied !== currentStatus) status = implied as TodoStatus;
   }
-  if (patch.percentComplete !== undefined) {
-    vtodo.updatePropertyWithValue('percent-complete', patch.percentComplete);
+  if (status === 'COMPLETED') percentComplete = 100;
+  else if (percentComplete === undefined &&
+    (status === 'NEEDS-ACTION' || (status === 'IN-PROCESS' && currentStatus === 'COMPLETED'))) percentComplete = 0;
+  if (status !== undefined) {
+    vtodo.updatePropertyWithValue('status', status);
+    if (status === 'COMPLETED') vtodo.updatePropertyWithValue('completed', now);
+    else vtodo.removeAllProperties('completed');
   }
+  if (percentComplete !== undefined) vtodo.updatePropertyWithValue('percent-complete', percentComplete);
   if (patch.due !== undefined) {
     vtodo.removeAllProperties('due');
     if (patch.due !== null) {

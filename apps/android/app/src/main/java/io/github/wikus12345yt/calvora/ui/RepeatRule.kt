@@ -28,6 +28,21 @@ data class RepeatRule(val frequency: Frequency, val count: Int? = 5) {
         return "FREQ=$rule" + (count?.let { ";COUNT=$it" } ?: "")
     }
 
+    companion object {
+        /** Returns null for a rule that the editor cannot represent without losing something. */
+        fun parse(text: String): RepeatRule? {
+            val parts = text.uppercase().split(';').map { it.substringBefore('=').trim() to it.substringAfter('=', "").trim() }
+            val values = parts.toMap()
+            // WKST has no effect without weekday lists.
+            if (values.size != parts.size || (values.keys - setOf("FREQ", "INTERVAL", "COUNT", "WKST")).isNotEmpty()) return null
+            val rule = values["FREQ"] + (values["INTERVAL"]?.takeIf { it != "1" }?.let { "/$it" } ?: "")
+            val frequency = if (rule == "WEEKLY/2") Frequency.BIWEEKLY
+                else Frequency.entries.firstOrNull { it.name == rule && it != Frequency.BIWEEKLY }
+            val count = values["COUNT"]?.let { it.toIntOrNull()?.takeIf { n -> n in 2..365 } ?: return null }
+            return frequency?.let { RepeatRule(it, count) }
+        }
+    }
+
     // RFC 5545 skips missing dates rather than moving them to the last day of the month.
     fun preview(first: LocalDate): List<LocalDate> = generateSequence(0L) { it + 1 }.mapNotNull { n ->
         when (frequency) {
@@ -53,9 +68,11 @@ internal fun RepeatField(draft: EventDraft, change: (RepeatRule?) -> Unit) {
         })
     }
     if (rule == null) return
-    val counts = listOf(2, 3, 4, 5, 6, 8, 10, 12, 24, 30, 52, 100, 365, null)
+    val counts = (listOf(2, 3, 4, 5, 6, 8, 10, 12, 24, 30, 52, 100, 365) + listOfNotNull(rule.count)).distinct().sorted() + null
     Options(stringResource(R.string.total_count), counts.map { it?.toString() ?: stringResource(R.string.forever_label) },
         counts.indexOf(rule.count)) { change(rule.copy(count = counts[it])) }
+    // The editor does not know where an existing series starts.
+    if (draft.original?.isRecurring == true) return
     val dates = rule.preview(draft.start.toLocalDate()).joinToString(" · ") {
         it.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
     }
@@ -63,7 +80,7 @@ internal fun RepeatField(draft: EventDraft, change: (RepeatRule?) -> Unit) {
 }
 
 @Composable
-private fun Options(title: String, labels: List<String>, selected: Int, choose: (Int) -> Unit) {
+internal fun Options(title: String, labels: List<String>, selected: Int, choose: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {

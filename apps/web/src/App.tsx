@@ -4,6 +4,7 @@ import type {
   CreateEventRequest,
   CreateTodoRequest,
   EventOccurrenceDto,
+  MoveEventRequest,
   RecurrenceEditScope,
   SearchResult,
   UpdateEventRequest,
@@ -20,6 +21,7 @@ import {
   useDeleteTodoMutation,
   useEventsQuery,
   useLogoutMutation,
+  useMoveEventMutation,
   useResolveConflictMutation,
   useSessionQuery,
   useTimeBlockTodoMutation,
@@ -33,8 +35,9 @@ import { ConnectScreen } from './components/auth/ConnectScreen';
 import { AgendaView } from './components/calendar/AgendaView';
 import { MonthGridView } from './components/calendar/MonthGridView';
 import { TimeGridView } from './components/calendar/TimeGridView';
-import { ConflictModal } from './components/conflicts/ConflictModal';
+import { ConflictModal, type ConflictResolution } from './components/conflicts/ConflictModal';
 import { EventModal, type EventModalDraft } from './components/event-modal/EventModal';
+import { moveErrorText } from './components/event-modal/MoveEventFields';
 import { BottomNav } from './components/layout/BottomNav';
 import { CalendarSidebar } from './components/layout/CalendarSidebar';
 import { CalendarNameDialog, type CalendarNameTarget } from './components/layout/CalendarNameDialog';
@@ -42,14 +45,14 @@ import { IcsImportDialog } from './components/layout/IcsImportDialog';
 import { SidePanel, useDockedPanels } from './components/layout/SidePanel';
 import { TopBar } from './components/layout/TopBar';
 import { SearchModal } from './components/search/SearchModal';
-import { TodoSidebar } from './components/todos/TodoSidebar';
+import { TodoSidebar, useTaskDraft } from './components/todos/TodoSidebar';
 import { useAutoSync } from './hooks/useAutoSync';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useReminderNotifications } from './hooks/useReminderNotifications';
-import type { ComputedTimeRange, DraggedTodoPayload, EventTimes } from './lib/dnd';
-import { useDisplayPreferences } from './lib/preferences';
+import type { DraggedTodoPayload, EventTimes } from './lib/dnd';
+import { toggleDonePatch } from './lib/tasks';
+import { orderCalendars, useCalendarPreferences, useDisplayPreferences, withDefaultFirst } from './lib/preferences';
 import {
-  AGENDA_DAYS,
   type AppView,
   addDaysToDateKey,
   addMonthsToDateKey,
@@ -168,7 +171,14 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   );
 
   const calendarsQuery = useCalendarsQuery();
-  const calendars = calendarsQuery.data?.calendars ?? [];
+  const { order, eventCalendarId, taskCalendarId } = useCalendarPreferences(sessionData.account.id);
+  const calendars = useMemo(
+    () => orderCalendars(calendarsQuery.data?.calendars ?? [], order),
+    [calendarsQuery.data, order],
+  );
+  // New items go to the first suitable calendar of the list they receive.
+  const eventCalendars = useMemo(() => withDefaultFirst(calendars, eventCalendarId), [calendars, eventCalendarId]);
+  const taskCalendars = useMemo(() => withDefaultFirst(calendars, taskCalendarId), [calendars, taskCalendarId]);
   const importTargets = calendars.filter(cal => !cal.readOnly && (cal.supportsVevent || cal.supportsVtodo));
 
   const calendarsById = useMemo(
@@ -196,11 +206,22 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   const createEventMutation = useCreateEventMutation();
   const updateEventMutation = useUpdateEventMutation();
   const deleteEventMutation = useDeleteEventMutation();
+  const moveEventMutation = useMoveEventMutation();
   const createTodoMutation = useCreateTodoMutation();
   const updateTodoMutation = useUpdateTodoMutation();
   const deleteTodoMutation = useDeleteTodoMutation();
   const timeBlockMutation = useTimeBlockTodoMutation();
   const resolveConflictMutation = useResolveConflictMutation();
+  const writing = [createEventMutation, updateEventMutation, deleteEventMutation, moveEventMutation, createTodoMutation,
+    updateTodoMutation, deleteTodoMutation, timeBlockMutation, resolveConflictMutation].some(m => m.isPending);
+  const taskDraft = useTaskDraft(timezone);
+  const unsavedTask = !!taskDraft.newSummary.trim() || taskDraft.dirtyEdit;
+  useEffect(() => {
+    if (!writing && !unsavedTask) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [writing, unsavedTask]);
 
   const occurrences = eventsQuery.data?.occurrences ?? [];
   const todos = todosQuery.data?.todos ?? [];
@@ -252,8 +273,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
       const delta = direction === 'next' ? 1 : -1;
       setAnchorDateKey((current) => {
         if (view === 'day') return addDaysToDateKey(current, delta);
-        if (view === 'agenda') return addDaysToDateKey(current, delta * AGENDA_DAYS);
-        if (view === 'week') return addDaysToDateKey(current, delta * 7);
+        if (view === 'week' || view === 'agenda') return addDaysToDateKey(current, delta * 7);
         return addMonthsToDateKey(current, delta);
       });
     },
@@ -279,6 +299,11 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     },
     [anchorDateKey, timezone],
   );
+
+  const handleDuplicateEvent = useCallback((draft: EventModalDraft) => {
+    setModalError(null);
+    setModalState({ open: true, mode: 'create', draft });
+  }, []);
 
   const handleSelectEvent = useCallback((occ: EventOccurrenceDto) => {
     setModalError(null);
@@ -350,6 +375,19 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
     },
     [updateEventMutation, showNotice],
   );
+
+  const handleMoveEvent = (uid: string, payload: MoveEventRequest) => {
+    const event = modalState.open && modalState.mode === 'edit' ? modalState.event.summary : '';
+    const calendar = calendarsById.get(payload.targetCalendarId)?.displayName ?? '';
+    setModalError(null);
+    moveEventMutation.mutate({ uid, payload }, {
+      onSuccess: () => {
+        setModalState({ open: false });
+        showNotice('info', t('Moved "{event}" to {calendar}.', { event, calendar }));
+      },
+      onError: (err) => setModalError(moveErrorText(err) ?? formatError(err)),
+    });
+  };
 
   const handleDeleteEvent = useCallback(
     (params: {
@@ -466,7 +504,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
   };
 
   const handleTimeBlock = useCallback(
-    (source: DraggedTodoPayload, range?: ComputedTimeRange) => {
+    (source: DraggedTodoPayload, range?: EventTimes) => {
       const todo = todos.find((item) => item.uid === source.uid && item.calendarId === source.calendarId);
       if (!todo || todo.syncStatus !== 'synced' || todo.status === 'COMPLETED' || todo.status === 'CANCELLED') {
         showNotice('error', t('This task is no longer available for scheduling.'));
@@ -476,7 +514,7 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
       const targetCal =
         preferredCal?.visible && preferredCal.supportsVevent && !preferredCal.readOnly
           ? preferredCal
-          : calendars.find((c) => c.visible && c.supportsVevent && !c.readOnly);
+          : eventCalendars.find((c) => c.visible && c.supportsVevent && !c.readOnly);
 
       if (!targetCal) {
         showNotice('error', t('Show a writable event calendar to schedule a task.'));
@@ -503,11 +541,12 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         },
       );
     },
-    [todos, calendars, calendarsById, anchorDateKey, timezone, timeBlockMutation, showNotice],
+    [todos, eventCalendars, calendarsById, anchorDateKey, timezone, timeBlockMutation, showNotice],
   );
 
   const handleResolveConflict = useCallback(
-    (objectId: string, resolution: 'keep_local' | 'keep_remote') => {
+    (objectId: string, resolution: ConflictResolution) => {
+      const deleted = conflicts.find((c) => c.objectId === objectId)?.remoteState === 'deleted';
       setConflictError(null);
       setResolvingObjectId(objectId);
       resolveConflictMutation.mutate(
@@ -519,17 +558,21 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
               'info',
               resolution === 'keep_local'
                 ? t('Conflict resolved: kept local version.')
-                : t('Conflict resolved: restored server version.'),
+                : resolution === 'keep_both' ? t('Conflict resolved: kept both versions.')
+                  : deleted ? t('Conflict resolved: accepted the deletion.')
+                    : t('Conflict resolved: restored server version.'),
             );
           },
           onError: (err) => {
             setResolvingObjectId(null);
-            setConflictError(formatError(err));
+            setConflictError(err instanceof ApiClientError && err.status === 409
+              ? t('The item changed again in the meantime. Compare the versions and choose once more.')
+              : formatError(err));
           },
         },
       );
     },
-    [resolveConflictMutation, showNotice],
+    [conflicts, resolveConflictMutation, showNotice],
   );
 
   useKeyboardShortcuts({
@@ -564,7 +607,10 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         }}
         onOpenCalendars={() => setDrawer('calendars')}
         onToggleTodoPanel={() => docked ? setShowTasks((open) => !open) : setDrawer('tasks')}
-        onLogout={() => logoutMutation.mutate()}
+        onLogout={() => {
+          if (writing) return showNotice('error', t('Wait for changes to finish saving.'));
+          if (!unsavedTask || window.confirm(t('Discard unsaved changes?'))) logoutMutation.mutate();
+        }}
       />
 
       {notice && (
@@ -596,7 +642,15 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
       <div className='flex-1 flex min-h-0 overflow-hidden'>
         <SidePanel title='Calendars' docked={docked} open={docked || drawer === 'calendars'} onClose={() => setDrawer(null)}>
           <CalendarSidebar
+            accountId={sessionData.account.id}
             calendars={calendars}
+            onSetVisibility={async (changes) => {
+              const results = await Promise.allSettled(Object.entries(changes).map(([id, visible]) =>
+                updateCalendarMutation.mutateAsync({ id, payload: { visible } })));
+              const failed = results.find((result) => result.status === 'rejected');
+              if (failed) showNotice('error', t('Could not change calendar visibility: {error}', { error: formatError(failed.reason) }));
+              return !failed;
+            }}
             onEditName={setCalendarNameTarget}
             onImport={importTargets.length ? () => setImportOpen(true) : null}
             anchorDateKey={anchorDateKey}
@@ -617,6 +671,15 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         <main className='flex-1 flex flex-col min-w-0 min-h-0 bg-white'>
           {view === 'agenda' ? (
             <AgendaView
+              todos={todos}
+              isUpdatingTodo={updateTodoMutation.isPending}
+              isScheduling={timeBlockMutation.isPending}
+              onToggleTodo={(todo) => handleUpdateTodo(todo.uid, toggleDonePatch(todo))}
+              onScheduleTodo={(todo) => {
+                // Agenda can list past days; never schedule into them.
+                const day = anchorDateKey < todayDateKey ? todayDateKey : anchorDateKey;
+                handleTimeBlock(todo, computeDefaultSlot(day, timezone, todo.estimatedMinutes || 30));
+              }}
               days={viewRange.visibleDays}
               todayDateKey={todayDateKey}
               timezone={timezone}
@@ -657,11 +720,13 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
 
         <SidePanel title='Tasks' docked={docked} open={todoPanelOpen} onClose={() => setDrawer(null)}>
           <TodoSidebar
+            draft={taskDraft}
+            isUpdating={updateTodoMutation.isPending}
             focusObjectId={searchTarget?.componentType === 'VTODO' ? searchTarget.objectId : null}
             onFocusHandled={clearSearchTarget}
             hasTimeGrid={docked && view !== 'month' && view !== 'agenda'}
             todos={todos}
-            calendars={calendars}
+            calendars={taskCalendars}
             timezone={timezone}
             isLoading={todosQuery.isLoading}
             isCreating={createTodoMutation.isPending}
@@ -694,18 +759,19 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
       )}
 
       {searchOpen && (
-        <SearchModal sessionId={sessionData.session.id} timezone={timezone}
+        <SearchModal sessionId={sessionData.session.id} calendars={calendars} timezone={timezone}
           onClose={() => setSearchOpen(false)} onSelect={handleSearchResult} />
       )}
 
       <EventModal
+        occurrences={occurrences}
         isOpen={modalState.open}
         mode={modalState.open ? modalState.mode : 'create'}
-        calendars={calendars}
+        calendars={eventCalendars}
         timezone={timezone}
         initialEvent={modalState.open && modalState.mode === 'edit' ? modalState.event : null}
         initialDraft={modalState.open && modalState.mode === 'create' ? modalState.draft : null}
-        isSaving={createEventMutation.isPending || updateEventMutation.isPending}
+        isSaving={createEventMutation.isPending || updateEventMutation.isPending || moveEventMutation.isPending}
         isDeleting={deleteEventMutation.isPending}
         errorMessage={modalError}
         notifications={notifications}
@@ -713,11 +779,15 @@ function CalendarWorkspace({ sessionData }: { sessionData: AuthSessionPayload })
         onCreate={handleCreateEvent}
         onUpdate={handleUpdateEvent}
         onDelete={handleDeleteEvent}
+        onDuplicate={handleDuplicateEvent}
+        onMove={handleMoveEvent}
       />
 
       <ConflictModal
         isOpen={conflictsOpen}
         conflicts={conflicts}
+        timezone={timezone}
+        onRetry={() => void conflictsQuery.refetch()}
         resolvingObjectId={resolvingObjectId}
         errorMessage={conflictError}
         onClose={() => setConflictsOpen(false)}

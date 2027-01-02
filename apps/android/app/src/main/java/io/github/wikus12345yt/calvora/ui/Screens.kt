@@ -1,5 +1,6 @@
 package io.github.wikus12345yt.calvora.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,10 +24,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -34,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +64,6 @@ import io.github.wikus12345yt.calvora.data.EventOccurrence
 import io.github.wikus12345yt.calvora.data.Todo
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -68,10 +73,13 @@ fun CalvoraApp(model: AppViewModel) {
     val editor = state.editor
     // Keeps the tab and scroll position while the editor is open.
     val saved = rememberSaveableStateHolder()
-    when {
-        !state.signedIn -> ConnectScreen(state, model)
-        editor != null -> EditorScreen(editor, state, model)
-        else -> saved.SaveableStateProvider("home") { HomeScreen(state, model) }
+    val hour24 = state.prefs.hour24 ?: DateFormat.is24HourFormat(LocalContext.current)
+    CompositionLocalProvider(LocalHour24 provides hour24) {
+        when {
+            !state.signedIn -> ConnectScreen(state, model)
+            editor != null -> EditorScreen(editor, state, model)
+            else -> saved.SaveableStateProvider("home") { HomeScreen(state, model) }
+        }
     }
 }
 
@@ -125,33 +133,86 @@ private fun ConnectScreen(state: UiState, model: AppViewModel) {
     }
 }
 
+private const val TASKS = 1
+private const val DAY = 2
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(state: UiState, model: AppViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    Scaffold(floatingActionButton = { AddButton(tab == 1, state, model, state.selected.takeIf { tab == 2 }) }, topBar = {
+    var searching by rememberSaveable { mutableStateOf(false) }
+    fun closeSearch() {
+        searching = false
+        model.clearSearch()
+    }
+    Scaffold(floatingActionButton = {
+        if (!searching) AddButton(tab == TASKS, state, model, state.selected.takeIf { tab >= DAY })
+    }, topBar = {
         TopAppBar(title = { Text(stringResource(R.string.app_name)) }, actions = {
-            TextButton(onClick = model::logout, enabled = !state.busy) { Text(stringResource(R.string.sign_out)) }
+            TextButton(onClick = { if (searching) closeSearch() else searching = true }, enabled = state.loaded) {
+                Text(stringResource(if (searching) R.string.close_search else R.string.search))
+            }
+            AlertSettings(model, state)
+            HomeMenu(state, model)
         })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            PrimaryTabRow(tab) {
-                listOf(R.string.agenda, R.string.tasks, R.string.month).forEachIndexed { index, label ->
-                    Tab(tab == index, onClick = { tab = index }, text = { Text(stringResource(label)) },
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (searching) {
+                ErrorText(state, model)
+                SearchPane(state, model, ::closeSearch) { result ->
+                    closeSearch()
+                    if (result.componentType == "VTODO") {
+                        tab = TASKS
+                        model.openFoundTodo(result.objectId)
+                    } else resultDate(result, state.zone)?.let {
+                        tab = DAY
+                        model.selectDate(it)
+                    }
+                }
+                return@Column
+            }
+            PrimaryScrollableTabRow(tab, edgePadding = 0.dp, minTabWidth = 72.dp) {
+                listOf(R.string.agenda, R.string.tasks, R.string.day, R.string.week, R.string.month).forEachIndexed { index, label ->
+                    Tab(tab == index, onClick = { tab = index }, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+                        Text(stringResource(label), Modifier.padding(horizontal = 4.dp, vertical = 14.dp), maxLines = 1,
+                            style = MaterialTheme.typography.titleSmall)
+                    }
                 }
             }
             ErrorText(state, model)
-            if (state.conflicts.isNotEmpty()) ConflictPanel(state, model)
+            ConflictPanel(state, model)
             PullToRefreshBox(state.busy, onRefresh = { model.refresh() }, Modifier.fillMaxSize()) {
                 when (tab) {
                     0 -> AgendaList(state, model)
-                    1 -> TodoList(state, model)
+                    TASKS -> TodoList(state, model)
+                    DAY, DAY + 1 -> HourlyScreen(state, model, week = tab > DAY) { tab = DAY; model.selectDate(it) }
                     else -> MonthScreen(state, model)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun HomeMenu(state: UiState, model: AppViewModel) {
+    var menu by remember { mutableStateOf(false) }
+    var dialog by rememberSaveable { mutableIntStateOf(0) }
+    val label = stringResource(R.string.more)
+    Box {
+        IconButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = label }) {
+            Text("⋮", style = MaterialTheme.typography.titleLarge)
+        }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            for (item in listOf(R.string.calendars, R.string.preferences)) {
+                DropdownMenuItem(text = { Text(stringResource(item)) }, enabled = state.loaded,
+                    onClick = { menu = false; dialog = if (item == R.string.calendars) 1 else 2 })
+            }
+            DropdownMenuItem(text = { Text(stringResource(R.string.sign_out)) }, enabled = !state.busy,
+                onClick = { menu = false; model.logout() })
+        }
+    }
+    if (dialog == 1) CalendarsDialog(state, model) { dialog = 0 }
+    if (dialog == 2) PreferencesDialog(state, model) { dialog = 0 }
 }
 
 @Composable
@@ -179,8 +240,7 @@ internal fun EventRow(event: EventOccurrence, state: UiState, model: AppViewMode
     val calendar = state.calendars[event.calendarId]
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .clickable(enabled = !state.busy && calendar?.readOnly == false && event.syncStatus == "synced" &&
-                state.conflicts.none { it.objectId == event.objectId }) { model.openEvent(event) }
+            .clickable(enabled = !state.busy && canEdit(state, event)) { model.openEvent(event) }
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -215,8 +275,7 @@ private fun TodoList(state: UiState, model: AppViewModel) {
 @Composable
 private fun TodoRow(todo: Todo, state: UiState, now: Instant, model: AppViewModel) {
     val done = todo.status == "COMPLETED"
-    val writable = !state.busy && state.conflicts.none { it.objectId == todo.objectId } &&
-        state.calendars[todo.calendarId]?.readOnly == false && todo.syncStatus == "synced"
+    val writable = !state.busy && canEdit(state, todo)
     val title = todo.summary.ifBlank { stringResource(R.string.untitled) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = writable) { model.openTodo(todo) }
@@ -224,7 +283,7 @@ private fun TodoRow(todo: Todo, state: UiState, now: Instant, model: AppViewMode
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(done, { model.setDone(todo, it) }, Modifier.semantics { contentDescription = title },
-            enabled = writable && !state.busy)
+            enabled = writable)
         Column(Modifier.weight(1f)) {
             Text(title, textDecoration = if (done) TextDecoration.LineThrough else null)
             dueDate(todo, state.zone)?.let { date ->
@@ -242,12 +301,9 @@ private fun TodoRow(todo: Todo, state: UiState, now: Instant, model: AppViewMode
 }
 
 @Composable
-private fun EmptyText(text: Int) = Text(stringResource(text), Modifier.padding(24.dp))
+internal fun EmptyText(text: Int) = Text(stringResource(text), Modifier.padding(24.dp))
 
-private fun timeText(utcMs: Long, zone: ZoneId): String =
-    Instant.ofEpochMilli(utcMs).atZone(zone).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-
-private fun calendarColor(hex: String?): Color = try {
+internal fun calendarColor(hex: String?): Color = try {
     Color((hex ?: "#4338ca").toColorInt())
 } catch (e: IllegalArgumentException) {
     Color(0xFF4338CA)

@@ -14,7 +14,7 @@ export const ReminderMinutesSchema = z
   .array(z.number().int().min(0).max(MAX_REMINDER_MINUTES))
   .max(MAX_REMINDERS);
 
-export const EventOccurrenceDtoSchema = z.object({
+const EventOccurrenceFieldsSchema = z.object({
   id: z.string(),
   objectId: z.string(),
   calendarId: z.string(),
@@ -37,6 +37,14 @@ export const EventOccurrenceDtoSchema = z.object({
   linkedTodoUid: z.string().nullable(),
   reminderMinutes: z.array(z.number()),
   otherAlarms: z.number(),
+});
+export const EventOccurrenceDtoSchema = EventOccurrenceFieldsSchema.extend({
+  // First event of a recurring series. Text fields are present only when this occurrence overrides them.
+  series: EventOccurrenceFieldsSchema.pick({
+    startUtcMs: true, endUtcMs: true, isAllDay: true, timezone: true,
+  }).extend(EventOccurrenceFieldsSchema.pick({
+    summary: true, description: true, location: true, reminderMinutes: true,
+  }).partial().shape).optional(),
 });
 export type EventOccurrenceDto = z.infer<typeof EventOccurrenceDtoSchema>;
 
@@ -89,3 +97,32 @@ export const DeleteEventRequestSchema = z.object({
   recurrenceId: z.string().nullable().optional(),
 });
 export type DeleteEventRequest = z.infer<typeof DeleteEventRequestSchema>;
+
+export const MoveEventRequestSchema = z.object({
+  calendarId: z.string().min(1),
+  targetCalendarId: z.string().min(1),
+  etag: z.string().nullable().optional(),
+});
+export type MoveEventRequest = z.infer<typeof MoveEventRequestSchema>;
+
+/** An existing event is named by calendarId and uid; its times are sent only when they change. */
+export const RecurrencePreviewQuerySchema = z.object({
+  rrule: z.string().min(1).max(1000),
+  calendarId: z.string().min(1).optional(),
+  uid: z.string().min(1).optional(),
+  start: IsoDateTimeSchema.optional(),
+  end: IsoDateTimeSchema.optional(),
+  isAllDay: z.enum(['true', 'false']).optional(),
+  timezone: TimezoneSchema.optional(),
+}).refine(q => Boolean(q.calendarId) === Boolean(q.uid), 'calendarId and uid go together')
+  .refine(q => Boolean(q.start) === Boolean(q.end), 'start and end go together')
+  .refine(q => q.uid || q.start, 'start is required for a new event');
+export type RecurrencePreviewQuery = z.infer<typeof RecurrencePreviewQuerySchema>;
+
+export const RECURRENCE_PREVIEW_COUNT = 5;
+export interface RecurrencePreview {
+  isAllDay: boolean;
+  /** Start times of the first occurrences; all-day dates are UTC midnights. */
+  startsUtcMs: number[];
+  hasMore: boolean;
+}

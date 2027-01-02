@@ -27,8 +27,12 @@ export function SidePanel({ title, docked, open, onClose, children }: SidePanelP
   useLayoutEffect(() => {
     const panel = dialog.current;
     if (!panel || !open || docked) return;
+    const opener = document.activeElement;
     panel.showModal();
-    return () => panel.close();
+    return () => {
+      panel.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
   }, [open, docked]);
 
   if (!open) return null;
@@ -39,7 +43,7 @@ export function SidePanel({ title, docked, open, onClose, children }: SidePanelP
     <dialog
       ref={dialog}
       aria-label={t(title)}
-      onCancel={onClose}
+      onCancel={event => { event.preventDefault(); onClose(); }}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

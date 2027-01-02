@@ -21,6 +21,7 @@ import {
 } from '../db/schema.js';
 import { CaldavPreconditionError } from '../caldav/errors.js';
 import { createTodoIcs, mutateTodoIcs } from '../ics/mutator.js';
+import { dueIsDate } from '../ics/parser.js';
 import { createClientForAccount } from './sync.service.js';
 import { markObjectConflict, upsertCalendarObjectWithProjection } from './projection.js';
 import { createEvent, type ServiceClientOptions } from './event.service.js';
@@ -65,8 +66,7 @@ function toTodoDto(row: TodoRow, etag: string | null, syncStatus: string, rawIcs
     percentComplete: row.percentComplete,
     due: row.dueAtUtc !== null ? new Date(row.dueAtUtc).toISOString() : null,
     dueAtUtc: row.dueAtUtc,
-    // Read from the stored resource so rows cached by older versions need no migration.
-    dueIsAllDay: row.dueAtUtc !== null && /^DUE(?:;[^:\r\n]*)?:\d{8}[ \t]*\r?$/im.test(rawIcs),
+    dueIsAllDay: row.dueAtUtc !== null && dueIsDate(rawIcs),
     dtstartUtc: row.dtstartUtc,
     completedAtUtc: row.completedAtUtc,
     estimatedMinutes: row.estimatedMinutes ?? 30,
@@ -129,7 +129,20 @@ export async function createTodo(
   if (calendar.readOnly) {
     throw new ValidationError('Calendar is read-only');
   }
-  const uid = crypto.randomUUID();
+  // Same session draft and payload retry the same conditional CalDAV create.
+  // Never overwrite an existing resource, even if a previous PUT lost its response.
+  const uid = input.requestId
+    ? crypto.createHash('sha256').update(JSON.stringify([account.id, input])).digest('hex')
+    : crypto.randomUUID();
+  if (input.requestId) {
+    const existing = db.select({ todo: todos, object: calendarObjects }).from(todos)
+      .innerJoin(calendarObjects, eq(todos.objectId, calendarObjects.id))
+      .where(and(eq(todos.calendarId, calendar.id), eq(todos.uid, uid))).get();
+    if (existing) {
+      const { todo, object } = existing;
+      return toTodoDto(todo, object.etag, object.syncStatus, object.rawIcs);
+    }
+  }
   const rawIcs = createTodoIcs({
     uid,
     summary: input.summary,

@@ -70,6 +70,11 @@ class CalvoraApi(private val baseUrl: HttpUrl, private val tokens: TokenStore) {
 
     suspend fun calendars(): List<CalendarInfo> = get<CalendarList>(url("calendars")).calendars
 
+    suspend fun setCalendarVisible(id: String, visible: Boolean) =
+        send("PATCH", url("calendars", id), """{"visible":$visible}""") { _, _ -> }
+
+    suspend fun search(query: String): SearchResponse = get(url("search", query = mapOf("q" to query)))
+
     suspend fun sync() = send("POST", url("sync"), "{}") { _, _ -> }
 
     suspend fun events(startIso: String, endIso: String, timezone: String): List<EventOccurrence> =

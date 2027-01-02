@@ -8,6 +8,8 @@ import type {
   DeleteTodoQuery,
   EventOccurrenceDto,
   IcsImportConfirmRequest,
+  MoveEventRequest,
+  RecurrencePreviewQuery,
   ResolveConflictRequest,
   TimeBlockTodoRequest,
   TodoDto,
@@ -433,6 +435,30 @@ export function useDeleteEventMutation() {
   });
 }
 
+// Never optimistic: the event leaves its calendar only after the server confirms the copy.
+export function useMoveEventMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ uid, payload }: { uid: string; payload: MoveEventRequest }) => eventsApi.move(uid, payload),
+    onSettled: () => {
+      for (const queryKey of [queryKeys.eventsAll, queryKeys.conflicts, queryKeys.searchAll]) {
+        void qc.invalidateQueries({ queryKey });
+      }
+    },
+  });
+}
+
+// Kept apart from the event lists, which optimistic updates rewrite by key.
+export function useRecurrencePreviewQuery(query: RecurrencePreviewQuery) {
+  return useQuery({
+    queryKey: ['recurrence-preview', query],
+    queryFn: ({ signal }) => eventsApi.previewRecurrence(query, signal),
+    retry: false,
+    gcTime: 0,
+  });
+}
+
 export function useTodosQuery() {
   return useQuery({
     queryKey: queryKeys.todos('all'),
@@ -510,9 +536,9 @@ export function useUpdateTodoMutation() {
               priority: payload.priority ?? t.priority,
               percentComplete:
                 payload.percentComplete ??
-                (nextStatus === 'COMPLETED'
+                (payload.status === 'COMPLETED'
                   ? 100
-                  : nextStatus === 'NEEDS-ACTION'
+                  : payload.status === 'NEEDS-ACTION'
                     ? 0
                     : t.percentComplete),
               due: nextDue,

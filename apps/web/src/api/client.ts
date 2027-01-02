@@ -12,7 +12,11 @@ import type {
   IcsImportConfirmRequest,
   IcsImportPreview,
   IcsImportResult,
+  MoveEventRequest,
+  RecurrencePreview,
+  RecurrencePreviewQuery,
   ResolveConflictRequest,
+  SearchParams,
   SearchResponse,
   SessionInfoDto,
   SyncResultDto,
@@ -183,8 +187,10 @@ export const calendarsApi = {
   },
 };
 
-export function searchCalendar(q: string, signal: AbortSignal): Promise<SearchResponse> {
-  return request<SearchResponse>(`/search?${new URLSearchParams({ q })}`, { signal });
+export function searchCalendar(params: SearchParams, signal: AbortSignal): Promise<SearchResponse> {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined) qs.set(key, String(value));
+  return request<SearchResponse>(`/search?${qs}`, { signal });
 }
 
 export const syncApi = {
@@ -224,6 +230,12 @@ export const eventsApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
+  },
+  move(uid: string, payload: MoveEventRequest): Promise<{ event: MutateEventPayload['event'] & { calendarId: string } }> {
+    return request(`/events/${encodeURIComponent(uid)}/move`, { method: 'POST', body: JSON.stringify(payload) });
+  },
+  previewRecurrence(query: RecurrencePreviewQuery, signal?: AbortSignal): Promise<RecurrencePreview> {
+    return request(`/events/recurrence-preview?${new URLSearchParams(query)}`, { signal });
   },
   remove(uid: string, query: DeleteEventRequest): Promise<{ deleted: boolean; mode: string }> {
     const qs = new URLSearchParams({ calendarId: query.calendarId });

@@ -7,9 +7,12 @@ export function createConflictRoutes(deps: AppDeps): Hono<AppBindings> {
   const app = new Hono<AppBindings>();
   app.use('*', createSessionMiddleware(deps.db));
 
-  app.get('/', (c) => {
+  app.get('/', async (c) => {
     const account = c.get('account');
-    const conflicts = listConflicts(deps.db, account.id);
+    const conflicts = await listConflicts(deps.db, account, {
+      appSecret: deps.env.APP_SECRET,
+      clientFactory: deps.clientFactory,
+    });
     return c.json({ conflicts });
   });
 

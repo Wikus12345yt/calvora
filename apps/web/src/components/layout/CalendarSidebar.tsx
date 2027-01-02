@@ -1,7 +1,7 @@
 import { getLanguage, setLanguage, t, type Language } from '../../lib/i18n';
 import { useEffect, useState } from 'react';
 import type { CalendarDto } from '@calvora/shared';
-import { Check, ChevronLeft, ChevronRight, Keyboard, Lock, Pencil, Plus, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Eye, Keyboard, Lock, MoreHorizontal, Pencil, Plus, Undo2, Upload } from 'lucide-react';
 import type { CalendarNameTarget } from './CalendarNameDialog';
 import { IcsExportButton } from './IcsExportButton';
 import {
@@ -13,14 +13,26 @@ import {
   type TimeFormat,
   type WeekStart,
 } from '../../lib/datetime';
-import { updateDisplayPreferences, useDisplayPreferences } from '../../lib/preferences';
+import {
+  moveCalendar,
+  updateCalendarPreferences,
+  updateDisplayPreferences,
+  useCalendarPreferences,
+  useDisplayPreferences,
+  visibilityChanges,
+  visibilityToRestore,
+} from '../../lib/preferences';
 
 interface CalendarSidebarProps {
+  accountId: string;
+  /** In display order. */
   calendars: CalendarDto[];
   anchorDateKey: string;
   todayDateKey: string;
   onSelectDate: (dateKey: string) => void;
   onToggleCalendar: (calendarId: string, visible: boolean) => void;
+  /** Resolves to false when any change failed. */
+  onSetVisibility: (changes: Record<string, boolean>) => Promise<boolean>;
   onChangeColor: (calendarId: string, color: string) => void;
   onEditName: (target: CalendarNameTarget) => void;
   onImport: (() => void) | null;
@@ -38,18 +50,49 @@ const COLOR_SWATCHES = [
 ];
 
 export function CalendarSidebar({
+  accountId,
   calendars,
   anchorDateKey,
   todayDateKey,
   onSelectDate,
   onToggleCalendar,
+  onSetVisibility,
   onChangeColor,
   onEditName,
   onImport,
 }: CalendarSidebarProps) {
   const { weekStart, timeFormat } = useDisplayPreferences();
   const [miniMonthAnchor, setMiniMonthAnchor] = useState<string>(anchorDateKey);
-  const [editingColorId, setEditingColorId] = useState<string | null>(null);
+  const [optionsId, setOptionsId] = useState<string | null>(null);
+  const [moved, setMoved] = useState('');
+  const { previousVisibility, eventCalendarId, taskCalendarId } = useCalendarPreferences(accountId);
+  const restore = previousVisibility ? visibilityChanges(calendars, previousVisibility) : {};
+  const canRestore = Object.keys(restore).length > 0;
+  const defaults = [
+    { key: 'eventCalendarId', label: t('New events go to'), selected: eventCalendarId,
+      usable: calendars.filter((cal) => cal.supportsVevent && !cal.readOnly) },
+    { key: 'taskCalendarId', label: t('New tasks go to'), selected: taskCalendarId,
+      usable: calendars.filter((cal) => cal.supportsVtodo && !cal.readOnly) },
+  ] as const;
+
+  const move = (cal: CalendarDto, delta: -1 | 1, button: HTMLButtonElement) => {
+    const order = moveCalendar(calendars, cal.id, delta);
+    updateCalendarPreferences(accountId, { order });
+    setMoved(t('{name}: position {position} of {count}', {
+      name: cal.displayName, position: order.indexOf(cal.id) + 1, count: order.length,
+    }));
+    // Moving the row in the page can drop keyboard focus.
+    requestAnimationFrame(() => button.focus());
+  };
+  const showOnly = (id: string) => {
+    updateCalendarPreferences(accountId, { previousVisibility: visibilityToRestore(calendars, previousVisibility) });
+    void onSetVisibility(visibilityChanges(calendars, Object.fromEntries(calendars.map((cal) => [cal.id, cal.id === id]))));
+  };
+  const showPrevious = async () => {
+    // After a failure the button stays, so the rest can be retried.
+    if (await onSetVisibility(restore)) updateCalendarPreferences(accountId, { previousVisibility: null });
+  };
+
   useEffect(() => setMiniMonthAnchor(anchorDateKey), [anchorDateKey]);
 
   const parsed = parseDateKey(miniMonthAnchor);
@@ -137,29 +180,37 @@ export function CalendarSidebar({
             <span className='text-[11px] text-slate-500'>{calendars.length}</span>
             {onImport && (
               <button type='button' aria-label={t('Import .ics')} title={t('Import .ics')} aria-haspopup='dialog'
-                onClick={() => { setEditingColorId(null); onImport(); }}
+                onClick={() => { setOptionsId(null); onImport(); }}
                 className='rounded-lg p-2 text-brand-700 hover:bg-brand-50'>
                 <Upload aria-hidden='true' className='h-4 w-4' />
               </button>
             )}
             <button type='button' aria-label={t('New calendar')} title={t('New calendar')} aria-haspopup='dialog'
-              onClick={() => { setEditingColorId(null); onEditName('new'); }}
+              onClick={() => { setOptionsId(null); onEditName('new'); }}
               className='rounded-lg p-2 text-brand-700 hover:bg-brand-50'>
               <Plus aria-hidden='true' className='h-4 w-4' />
             </button>
           </div>
         </div>
 
+        <p aria-live='polite' className='sr-only'>{moved}</p>
+        {canRestore && (
+          <button type='button' onClick={() => void showPrevious()}
+            className='mb-2 flex w-full items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50'>
+            <Undo2 aria-hidden='true' className='h-3.5 w-3.5' />
+            {t('Show previous calendars')}
+          </button>
+        )}
+
         {calendars.length === 0 ? (
           <p className='text-xs text-slate-400 py-2'>{t('No calendars discovered yet.')}</p>
         ) : (
           <ul className='space-y-1'>
-            {calendars.map((cal) => {
+            {calendars.map((cal, index) => {
               const boxStyle = {
                 backgroundColor: cal.visible ? cal.color : 'transparent',
                 borderColor: cal.color,
               };
-              const dotStyle = { backgroundColor: cal.color };
               return (
                 <li key={cal.id} className='rounded-lg px-1.5 py-1 hover:bg-slate-50'>
                   <div className='flex flex-wrap items-center gap-1'>
@@ -192,24 +243,44 @@ export function CalendarSidebar({
                     ) : (
                       <button type='button' aria-label={t('Rename {name}', { name: cal.displayName })} title={t('Rename calendar')}
                         aria-haspopup='dialog' className='shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100'
-                        onClick={() => { setEditingColorId(null); onEditName({ id: cal.id, displayName: cal.displayName }); }}>
+                        onClick={() => { setOptionsId(null); onEditName({ id: cal.id, displayName: cal.displayName }); }}>
                         <Pencil aria-hidden='true' className='h-3.5 w-3.5' />
                       </button>
                     )}
 
                     <button
                       type='button'
-                      onClick={() =>
-                        setEditingColorId(editingColorId === cal.id ? null : cal.id)
-                      }
-                      title={t('Change color')}
-                      className='w-3.5 h-3.5 rounded-full border border-slate-200 shrink-0'
-                      style={dotStyle}
-                    />
+                      aria-label={t('Options for {name}', { name: cal.displayName })}
+                      title={t('Calendar options')}
+                      aria-expanded={optionsId === cal.id}
+                      onClick={() => setOptionsId(optionsId === cal.id ? null : cal.id)}
+                      className='shrink-0 rounded-lg p-1.5 text-slate-600 hover:bg-slate-100'
+                    >
+                      <MoreHorizontal aria-hidden='true' className='h-4 w-4' />
+                    </button>
                   </div>
 
-                  {editingColorId === cal.id && (
-                    <div className='mt-2 pl-6 flex flex-wrap gap-1.5'>
+                  {optionsId === cal.id && (
+                    <div className='mt-1 space-y-2 pb-1 pl-5'>
+                      <div className='flex flex-wrap items-center gap-1'>
+                        {([[-1, t('Move {name} up', { name: cal.displayName }), ArrowUp, index === 0],
+                          [1, t('Move {name} down', { name: cal.displayName }), ArrowDown, index === calendars.length - 1],
+                        ] as const).map(([delta, label, Icon, atEnd]) => (
+                          // Stays focusable at the end of the list, so moving by keyboard never loses its place.
+                          <button key={delta} type='button' aria-label={label} title={label} aria-disabled={atEnd}
+                            onClick={(e) => { if (!atEnd) move(cal, delta, e.currentTarget); }}
+                            className='rounded-lg p-2 text-slate-600 hover:bg-slate-100 aria-disabled:opacity-40'>
+                            <Icon aria-hidden='true' className='h-4 w-4' />
+                          </button>
+                        ))}
+                        <button type='button' aria-label={t('Show only {name}', { name: cal.displayName })}
+                          onClick={() => showOnly(cal.id)}
+                          className='inline-flex items-center gap-1 rounded-lg p-2 text-xs text-slate-600 hover:bg-slate-100'>
+                          <Eye aria-hidden='true' className='h-4 w-4' />
+                          {t('Show only this')}
+                        </button>
+                      </div>
+                      <div role='group' aria-label={t('Change color')} className='flex flex-wrap gap-1.5'>
                       {COLOR_SWATCHES.map((swatch) => {
                         const swatchStyle = { backgroundColor: swatch };
                         const active = cal.color.toLowerCase() === swatch;
@@ -220,7 +291,7 @@ export function CalendarSidebar({
                             aria-label={t('Set color {color}', { color: swatch })}
                             onClick={() => {
                               onChangeColor(cal.id, swatch);
-                              setEditingColorId(null);
+                              setOptionsId(null);
                             }}
                             className={
                               active
@@ -231,6 +302,7 @@ export function CalendarSidebar({
                           />
                         );
                       })}
+                      </div>
                     </div>
                   )}
                 </li>
@@ -238,6 +310,23 @@ export function CalendarSidebar({
             })}
           </ul>
         )}
+      </div>
+
+      <div className='space-y-2 border-t border-slate-100 p-3'>
+        <h3 className='text-[11px] font-semibold uppercase tracking-wider text-slate-500'>{t('Default calendars')}</h3>
+        {defaults.map(({ key, label, selected, usable }) => (
+          <label key={key} className='flex items-center justify-between gap-2 text-xs text-slate-600'>
+            {label}
+            <select
+              value={usable.some((cal) => cal.id === selected) ? selected! : ''}
+              onChange={(e) => updateCalendarPreferences(accountId, { [key]: e.target.value || null })}
+              className='h-8 min-w-0 max-w-[55%] rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700'
+            >
+              <option value=''>{t('First on the list')}</option>
+              {usable.map((cal) => <option key={cal.id} value={cal.id}>{cal.displayName}</option>)}
+            </select>
+          </label>
+        ))}
       </div>
 
       <div className='space-y-2 border-t border-slate-100 p-3'>

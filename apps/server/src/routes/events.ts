@@ -3,12 +3,16 @@ import {
   CreateEventRequestSchema,
   DeleteEventRequestSchema,
   ListEventsQuerySchema,
+  MoveEventRequestSchema,
+  RecurrencePreviewQuerySchema,
   UpdateEventRequestSchema,
 } from '@calvora/shared';
 import { createSessionMiddleware, type AppBindings, type AppDeps } from '../middleware/session.js';
 import {
   createEvent,
   deleteEvent,
+  moveEvent,
+  previewRecurrence,
   queryEventOccurrences,
   updateEvent,
 } from '../services/event.service.js';
@@ -29,6 +33,11 @@ export function createEventRoutes(deps: AppDeps): Hono<AppBindings> {
         status: account.lastSyncStatus,
       },
     });
+  });
+
+  app.get('/recurrence-preview', (c) => {
+    const query = RecurrencePreviewQuerySchema.parse(c.req.query());
+    return c.json(previewRecurrence(deps.db, c.get('account').id, query, c.get('session').userTimezone));
   });
 
   app.post('/', async (c) => {
@@ -75,6 +84,15 @@ export function createEventRoutes(deps: AppDeps): Hono<AppBindings> {
       },
       occurrences: updated.occurrences,
     });
+  });
+
+  app.post('/:uid/move', async (c) => {
+    const input = MoveEventRequestSchema.parse(await c.req.json());
+    const event = await moveEvent(deps.db, c.get('account'), c.req.param('uid'), input, {
+      appSecret: deps.env.APP_SECRET,
+      clientFactory: deps.clientFactory,
+    });
+    return c.json({ event });
   });
 
   app.delete('/:uid', async (c) => {

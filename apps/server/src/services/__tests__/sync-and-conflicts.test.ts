@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { ConflictDtoSchema, type ConflictDto } from '@calvora/shared';
 import { createApp } from '../../app.js';
 import { createDatabase, type DatabaseHandle } from '../../db/client.js';
 import { accounts, calendarObjects } from '../../db/schema.js';
@@ -190,11 +191,11 @@ class InMemoryCaldavServer implements ICaldavClient {
     if (options?.ifNoneMatch && existing) {
       throw new CaldavPreconditionError(href, null, 'Object already exists');
     }
-    if (options?.ifMatch && existing && existing.etag !== options.ifMatch) {
+    if (options?.ifMatch && existing?.etag !== options.ifMatch) {
       throw new CaldavPreconditionError(
         href,
         options.ifMatch,
-        `ETag mismatch: expected ${options.ifMatch}, current ${existing.etag}`,
+        `ETag mismatch: expected ${options.ifMatch}, current ${existing?.etag}`,
       );
     }
     const nextEtag = `etag-${++this.ctagSeq}`;
@@ -1001,5 +1002,253 @@ describe('CalDAV Sync Engine, ETag 412 Conflict Handling & REST API', () => {
     expect(tbJson.occurrence.summary).toBe('Write CalDAV sync tests');
     expect(tbJson.occurrence.linkedTodoUid).toBe(todo.uid);
     expect(tbJson.todo.uid).toBe(todo.uid);
+  });
+});
+
+describe('conflict comparison and resolution', () => {
+  const HREF = '/testuser/work/series-1.ics';
+  const SERIES = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Test//EN',
+    'BEGIN:VEVENT', 'UID:series-1', 'DTSTAMP:20260501T080000Z', 'SUMMARY:Standup',
+    'DTSTART:20260615T100000Z', 'DTEND:20260615T110000Z', 'RRULE:FREQ=DAILY;COUNT=5',
+    'EXDATE:20260617T100000Z', 'X-CUSTOM:keep', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:series-1', 'RECURRENCE-ID:20260616T100000Z', 'DTSTAMP:20260501T080000Z',
+    'SUMMARY:Moved standup', 'DTSTART:20260616T120000Z', 'DTEND:20260616T130000Z', 'END:VEVENT',
+    'END:VCALENDAR', '',
+  ].join('\r\n');
+  const TASK = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Test//EN', 'BEGIN:VTODO', 'UID:series-1',
+    'DTSTAMP:20260501T080000Z', 'SUMMARY:Pack', 'DUE;VALUE=DATE:20260620', 'LOCATION:Home', 'END:VTODO', 'END:VCALENDAR', '',
+  ].join('\r\n');
+
+  /** A conflict between `local` in Calvora and `remoteIcs` on the server (null: deleted there). */
+  async function setup(remoteIcs: string | null, local = SERIES) {
+    const remote = new InMemoryCaldavServer();
+    remote.seedObject(HREF, local, 'etag-base');
+    const { app, db } = setupTestApp(remote);
+    const { cookie } = await connectAndGetCookie(app);
+    const row = () => db.select().from(calendarObjects).where(eq(calendarObjects.href, HREF)).get();
+    const objectId = row()!.id;
+    if (remoteIcs === null) remote.objects.delete(HREF);
+    else remote.seedObject(HREF, remoteIcs, 'etag-remote');
+    db.update(calendarObjects).set({
+      syncStatus: 'conflict', conflictRemoteEtag: remoteIcs && 'etag-remote', conflictRemoteIcs: remoteIcs,
+    }).where(eq(calendarObjects.id, objectId)).run();
+    const resolve = (resolution: string, auth = cookie) => app.request(`/api/conflicts/${objectId}/resolve`, {
+      method: 'POST', headers: { cookie: auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ resolution }),
+    });
+    const list = async (auth = cookie) => (await (await app.request('/api/conflicts', { headers: { cookie: auth } })).json() as
+      { conflicts: ConflictDto[] }).conflicts;
+    const copies = () => [...remote.objects.values()].filter(object => object.href !== HREF);
+    return { remote, app, db, row, objectId, resolve, list, copies, put: vi.spyOn(remote, 'putObject') };
+  }
+
+  it('compares readable fields and reports the series with its exceptions', async () => {
+    const { list } = await setup(SERIES
+      .replace('SUMMARY:Standup', 'SUMMARY:Daily\r\nLOCATION:Room 2')
+      .replace('EXDATE:20260617T100000Z\r\n', ''));
+    const [conflict] = await list();
+    expect(ConflictDtoSchema.parse(conflict)).toEqual(conflict);
+    expect(conflict).toMatchObject({
+      remoteState: 'present', localSummary: 'Standup', remoteSummary: 'Daily',
+      local: { summary: 'Standup', location: null, isSeries: true, exceptionCount: 2, startAtUtc: Date.UTC(2026, 5, 15, 10) },
+      remote: { summary: 'Daily', location: 'Room 2', isSeries: true, exceptionCount: 1 },
+      differences: ['summary', 'location', 'series'], hiddenDifferences: true,
+    });
+  });
+
+  it.each([
+    ['an override', SERIES.replace('SUMMARY:Moved standup', 'SUMMARY:Renamed once'), [], true],
+    ['the rule', SERIES.replace('COUNT=5', 'COUNT=9'), [], true],
+    ['a reminder', SERIES.replace('X-CUSTOM:keep', 'X-CUSTOM:keep\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nEND:VALARM'), [], true],
+    ['only the title', SERIES.replace('SUMMARY:Standup', 'SUMMARY:Daily'), ['summary'], false],
+    ['only bookkeeping', SERIES.replaceAll('DTSTAMP:20260501', 'DTSTAMP:20260601'), [], false],
+    ['the timezone of a moved start', SERIES.replace('DTSTART:20260615T100000Z', 'DTSTART;TZID=Europe/Warsaw:20260615T090000'), ['start'], true],
+  ])('tells whether %s is a difference the fields do not show', async (_name, ics, differences, hiddenDifferences) => {
+    const { list } = await setup(ics);
+    expect((await list())[0]).toMatchObject({ differences, hiddenDifferences });
+  });
+
+  it('compares tasks by due date and status', async () => {
+    const { list } = await setup(TASK.replace('DUE;VALUE=DATE:20260620', 'DUE:20260620T000000Z\r\nSTATUS:COMPLETED'), TASK);
+    expect((await list())[0]).toMatchObject({
+      local: { dueIsAllDay: true, status: 'NEEDS-ACTION', location: 'Home', isSeries: false },
+      remote: { dueIsAllDay: false, status: 'COMPLETED' },
+      differences: ['due', 'status'], hiddenDifferences: false,
+    });
+  });
+
+  it('reports an unreadable server version instead of failing the list', async () => {
+    const { list, resolve, row, copies } = await setup('not a calendar');
+    expect((await list())[0]).toMatchObject({ remoteState: 'present', remote: null, hiddenDifferences: true });
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect((await resolve('keep_both')).status).toBe(500);
+    expect(copies()).toEqual([]);
+    expect(row()).toMatchObject({ syncStatus: 'conflict', rawIcs: SERIES });
+  });
+
+  it('calls a version deleted only when the server confirms it', async () => {
+    const { remote, list, row } = await setup(null);
+    expect((await list())[0]).toMatchObject({ remoteState: 'deleted', remoteIcs: null, remote: null });
+    vi.spyOn(remote, 'getObject').mockRejectedValueOnce(new CaldavError('Unreachable', 502));
+    expect((await list())[0]).toMatchObject({ remoteState: 'unknown', remoteIcs: null });
+    // The version missed by a failed download is stored once the server answers.
+    remote.seedObject(HREF, SERIES.replace('SUMMARY:Standup', 'SUMMARY:Alive'), 'etag-alive');
+    expect((await list())[0]).toMatchObject({ remoteState: 'present', remoteSummary: 'Alive', remoteEtag: 'etag-alive' });
+    expect(row()?.conflictRemoteEtag).toBe('etag-alive');
+  });
+
+  it('recreates a deleted item only if it is still missing', async () => {
+    const { remote, resolve, put, row } = await setup(null);
+    expect((await resolve('keep_local')).status).toBe(200);
+    expect(put).toHaveBeenCalledWith(HREF, SERIES, { ifNoneMatch: true });
+    expect(remote.objects.get(HREF)?.rawIcs).toBe(SERIES);
+    expect(row()).toMatchObject({ syncStatus: 'synced', rawIcs: SERIES, etag: remote.objects.get(HREF)?.etag });
+  });
+
+  it('does not overwrite an item that reappears during the recreation', async () => {
+    const { remote, resolve, put, row } = await setup(null);
+    const other = SERIES.replace('SUMMARY:Standup', 'SUMMARY:Back');
+    put.mockImplementationOnce(async () => {
+      remote.seedObject(HREF, other, 'etag-back');
+      throw new CaldavPreconditionError(HREF, null);
+    });
+    expect((await resolve('keep_local')).status).toBe(409);
+    expect(remote.objects.get(HREF)?.rawIcs).toBe(other);
+    expect(row()).toMatchObject({ syncStatus: 'conflict', rawIcs: SERIES, conflictRemoteIcs: other, conflictRemoteEtag: 'etag-back' });
+  });
+
+  it('accepts a deletion by removing the local copy, but never on a failed check', async () => {
+    const { remote, resolve, put, row, list } = await setup(null);
+    const get = vi.spyOn(remote, 'getObject').mockRejectedValueOnce(new CaldavError('Unreachable', 502));
+    expect((await resolve('keep_remote')).status).toBe(502);
+    expect(row()).toMatchObject({ syncStatus: 'conflict', rawIcs: SERIES });
+    get.mockRestore();
+    expect((await resolve('keep_both')).status).toBe(400);
+    expect((await resolve('keep_remote')).status).toBe(200);
+    expect(row()).toBeUndefined();
+    expect(await list()).toEqual([]);
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it.each(['keep_local', 'keep_remote', 'keep_both'])('%s asks again when the server version changed or vanished', async (resolution) => {
+    const { remote, resolve, row, put } = await setup(SERIES.replace('SUMMARY:Standup', 'SUMMARY:Seen'));
+    const newer = SERIES.replace('SUMMARY:Standup', 'SUMMARY:Newer');
+    remote.seedObject(HREF, newer, 'etag-newer');
+    expect((await resolve(resolution)).status).toBe(409);
+    expect(row()).toMatchObject({ syncStatus: 'conflict', rawIcs: SERIES, conflictRemoteIcs: newer, conflictRemoteEtag: 'etag-newer' });
+    remote.objects.delete(HREF);
+    expect((await resolve(resolution)).status).toBe(409);
+    expect(row()).toMatchObject({ syncStatus: 'conflict', rawIcs: SERIES, conflictRemoteIcs: null });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  describe('keep both', () => {
+    const REMOTE = SERIES.replace('SUMMARY:Standup', 'SUMMARY:Remote standup');
+
+    it('keeps the server version and saves the whole local series under one new UID', async () => {
+      const { remote, resolve, put, row, copies, db } = await setup(REMOTE);
+      const response = await resolve('keep_both');
+      expect(response.status).toBe(200);
+      const { copy } = await response.json() as { copy: { objectId: string; uid: string } };
+      expect(put).toHaveBeenCalledTimes(1);
+      expect(put.mock.calls[0]![2]).toEqual({ ifNoneMatch: true });
+      expect(remote.objects.get(HREF)).toMatchObject({ rawIcs: REMOTE, etag: 'etag-remote' });
+      expect(row()).toMatchObject({ uid: 'series-1', syncStatus: 'synced', rawIcs: REMOTE, conflictRemoteIcs: null });
+      expect(copies()).toHaveLength(1);
+      const saved = copies()[0]!;
+      expect(saved.rawIcs.match(/^UID:.*$/gm)).toEqual([`UID:${copy.uid}`, `UID:${copy.uid}`]);
+      for (const line of ['RECURRENCE-ID:20260616T100000Z', 'EXDATE:20260617T100000Z', 'X-CUSTOM:keep', 'SUMMARY:Moved standup']) {
+        expect(saved.rawIcs).toContain(line);
+      }
+      expect(db.select().from(calendarObjects).where(eq(calendarObjects.id, copy.objectId)).get())
+        .toMatchObject({ uid: copy.uid, syncStatus: 'synced', etag: saved.etag });
+      expect((await resolve('keep_both')).status).toBe(400);
+      expect(copies()).toHaveLength(1);
+    });
+
+    it('leaves the conflict untouched when the copy is refused', async () => {
+      const { remote, resolve, put, row, copies } = await setup(REMOTE);
+      put.mockRejectedValueOnce(new CaldavError('Forbidden', 403));
+      expect((await resolve('keep_both')).status).toBe(502);
+      expect(copies()).toEqual([]);
+      expect(remote.objects.get(HREF)?.rawIcs).toBe(REMOTE);
+      expect(row()).toMatchObject({ syncStatus: 'conflict', rawIcs: SERIES, conflictRemoteIcs: REMOTE });
+      expect((await resolve('keep_both')).status).toBe(200);
+      expect(copies()).toHaveLength(1);
+    });
+
+    async function loseResponse(context: Awaited<ReturnType<typeof setup>>) {
+      context.put.mockImplementationOnce(async (...args) => {
+        await InMemoryCaldavServer.prototype.putObject.apply(context.remote, args);
+        throw new CaldavError('Connection lost', 502);
+      });
+      expect((await context.resolve('keep_both')).status).toBe(502);
+      expect(context.copies()).toHaveLength(1);
+      expect(context.row()).toMatchObject({ syncStatus: 'conflict', rawIcs: SERIES });
+    }
+
+    it('finds the first copy when retrying after a lost response', async () => {
+      const context = await setup(REMOTE);
+      await loseResponse(context);
+      expect((await context.resolve('keep_both')).status).toBe(200);
+      expect(context.copies()).toHaveLength(1);
+      expect(context.row()).toMatchObject({ syncStatus: 'synced', rawIcs: REMOTE });
+    });
+
+    it('creates another copy when the first one was edited before the retry', async () => {
+      const context = await setup(REMOTE);
+      await loseResponse(context);
+      const first = context.copies()[0]!;
+      const edited = first.rawIcs.replace('SUMMARY:Standup', 'SUMMARY:Edited copy');
+      context.remote.seedObject(first.href, edited, 'etag-edited');
+      expect((await context.resolve('keep_both')).status).toBe(200);
+      expect(context.copies()).toHaveLength(2);
+      expect(context.remote.objects.get(first.href)?.rawIcs).toBe(edited);
+      expect(context.copies().filter(copy => copy.rawIcs.includes('SUMMARY:Standup'))).toHaveLength(1);
+    });
+
+    it('keeps an edit made while the copy was being saved', async () => {
+      const context = await setup(REMOTE);
+      const newer = SERIES.replace('SUMMARY:Standup', 'SUMMARY:Typed meanwhile');
+      context.put.mockImplementationOnce(async (...args) => {
+        context.db.update(calendarObjects).set({ rawIcs: newer }).where(eq(calendarObjects.id, context.objectId)).run();
+        return InMemoryCaldavServer.prototype.putObject.apply(context.remote, args);
+      });
+      expect((await context.resolve('keep_both')).status).toBe(409);
+      expect(context.row()).toMatchObject({ syncStatus: 'conflict', rawIcs: newer, conflictRemoteIcs: REMOTE });
+    });
+
+    it('creates one copy for a double click', async () => {
+      const { resolve, copies } = await setup(REMOTE);
+      const statuses = (await Promise.all([resolve('keep_both'), resolve('keep_both')])).map(response => response.status);
+      expect(statuses).toEqual([200, 400]);
+      expect(copies()).toHaveLength(1);
+    });
+
+    it('copies a task and refuses to duplicate a meeting', async () => {
+      const task = await setup(TASK.replace('SUMMARY:Pack', 'SUMMARY:Pack bags'), TASK);
+      expect((await task.resolve('keep_both')).status).toBe(200);
+      expect(task.copies()[0]?.rawIcs).toContain('DUE;VALUE=DATE:20260620');
+
+      const invite = (ics: string) => ics.replace('X-CUSTOM:keep',
+        'ORGANIZER:mailto:a@example.org\r\nATTENDEE:mailto:b@example.org');
+      const meeting = await setup(invite(REMOTE), invite(SERIES));
+      expect((await meeting.resolve('keep_both')).status).toBe(400);
+      expect(meeting.put).not.toHaveBeenCalled();
+      expect(meeting.row()?.syncStatus).toBe('conflict');
+    });
+  });
+
+  it('hides conflicts from other accounts and refuses to resolve them', async () => {
+    const { app, resolve, list, row, put } = await setup(SERIES.replace('SUMMARY:Standup', 'SUMMARY:Private'));
+    const other = await connectAndGetCookie(app, 'another-user');
+    expect(await list(other.cookie)).toEqual([]);
+    for (const resolution of ['keep_local', 'keep_remote', 'keep_both']) {
+      expect((await resolve(resolution, other.cookie)).status).toBe(404);
+      expect((await resolve(resolution, '')).status).toBe(401);
+    }
+    expect(put).not.toHaveBeenCalled();
+    expect(row()?.syncStatus).toBe('conflict');
   });
 });

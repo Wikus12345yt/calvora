@@ -233,3 +233,38 @@ it('writes an all-day task deadline as DATE and a timed one as DATE-TIME', () =>
   const timed = mutateTodoIcs(allDay, { due: '2027-01-14T14:30:00.000Z', dueIsAllDay: false });
   expect(dueLines(timed)).toEqual(['DUE:20270114T143000Z']);
 });
+
+describe('task state and fields', () => {
+  const read = (ics: string) => {
+    const vtodo = new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent('vtodo')!;
+    return [vtodo.getFirstPropertyValue('status'), vtodo.getFirstPropertyValue('percent-complete'),
+      vtodo.getFirstPropertyValue('completed') !== null];
+  };
+
+  it('keeps STATUS, PERCENT-COMPLETE and COMPLETED consistent', () => {
+    const open = mutateTodoIcs(RICH_TODO_ICS, { status: 'NEEDS-ACTION' });
+    expect(read(open)).toEqual(['NEEDS-ACTION', 0, false]);
+    const started = mutateTodoIcs(open, { percentComplete: 40 });
+    expect(read(started)).toEqual(['IN-PROCESS', 40, false]);
+    expect(read(mutateTodoIcs(started, { summary: 'Renamed' }))).toEqual(['IN-PROCESS', 40, false]);
+    expect(read(mutateTodoIcs(started, { percentComplete: 0 }))).toEqual(['IN-PROCESS', 0, false]);
+    const done = mutateTodoIcs(started, { percentComplete: 100 });
+    expect(read(done)).toEqual(['COMPLETED', 100, true]);
+    expect(read(mutateTodoIcs(done, { percentComplete: 60 }))).toEqual(['IN-PROCESS', 60, false]);
+    expect(read(mutateTodoIcs(done, { percentComplete: 0 }))).toEqual(['NEEDS-ACTION', 0, false]);
+    expect(read(mutateTodoIcs(done, { status: 'IN-PROCESS' }))).toEqual(['IN-PROCESS', 0, false]);
+    expect(read(mutateTodoIcs(started, { status: 'COMPLETED', percentComplete: 40 }))).toEqual(['COMPLETED', 100, true]);
+    const cancelled = mutateTodoIcs(started, { status: 'CANCELLED' });
+    expect(read(mutateTodoIcs(cancelled, { percentComplete: 50 }))).toEqual(['CANCELLED', 50, false]);
+  });
+
+  it('sets and clears categories and priority without touching other properties', () => {
+    const set = mutateTodoIcs(RICH_TODO_ICS, { categories: ['a, b', 'c\\d', 'dom'], priority: 3 });
+    expect(parseCalendarObject(set, 'UTC').todo).toMatchObject({ categories: ['a, b', 'c\\d', 'dom'], priority: 3 });
+    const cleared = mutateTodoIcs(set, { categories: [], priority: 0 });
+    expect(cleared).not.toMatch(/^CATEGORIES/m);
+    expect(cleared).toContain('X-TASKS-ORG-COLOR');
+    expect(cleared).toContain('BEGIN:VALARM');
+    expect(parseCalendarObject(cleared, 'UTC').todo).toMatchObject({ categories: [], priority: 0 });
+  });
+});

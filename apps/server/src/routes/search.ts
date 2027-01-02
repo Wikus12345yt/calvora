@@ -8,7 +8,7 @@ export function createSearchRoutes(deps: AppDeps): Hono<AppBindings> {
   app.use('*', createSessionMiddleware(deps.db));
   app.get('/', (c) => {
     const query = SearchQuerySchema.parse(c.req.query());
-    return c.json(searchCalendar(deps.db, c.get('account').id, query));
+    return c.json(searchCalendar(deps.db, c.get('account').id, query, c.get('session').userTimezone));
   });
   return app;
 }

@@ -1,13 +1,17 @@
 import crypto from 'node:crypto';
-import { and, eq, gt, inArray, isNull, lt, lte, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type {
   CreateEventRequest,
   DeleteEventRequest,
   EventOccurrenceDto,
   ListEventsQuery,
+  MoveEventRequest,
+  RecurrencePreview,
+  RecurrencePreviewQuery,
   SyncStatus,
   UpdateEventRequest,
 } from '@calvora/shared';
+import { RECURRENCE_PREVIEW_COUNT } from '@calvora/shared';
 import type { Db } from '../db/client.js';
 import {
   calendarObjects,
@@ -16,18 +20,22 @@ import {
   type AccountRow,
   type CalendarRow,
 } from '../db/schema.js';
-import { CaldavPreconditionError } from '../caldav/errors.js';
+import { CaldavAuthError, CaldavNotFoundError, CaldavPreconditionError } from '../caldav/errors.js';
+import { normalizeEtag } from '../caldav/xml-parser.js';
+import { isMeeting } from '../ics/compare.js';
 import { createEventIcs, excludeOccurrenceIcs, mutateEventIcs } from '../ics/mutator.js';
 import { parseCalendarObject } from '../ics/parser.js';
 import { expandCalendarObjectEvents } from '../ics/recurrence.js';
 import { parseIsoToUtcMs } from '../ics/timezones.js';
+import { checkRemoteDuplicates } from './ics-import.service.js';
 import {
   createClientForAccount,
+  queueCalendarWrite,
   type CaldavClientFactory,
   type ICaldavClient,
 } from './sync.service.js';
 import { markObjectConflict, upsertCalendarObjectWithProjection } from './projection.js';
-import { EtagConflictError, NotFoundError, ValidationError } from './errors.js';
+import { AppError, EtagConflictError, NotFoundError, ValidationError } from './errors.js';
 
 export interface ServiceClientOptions {
   appSecret: string;
@@ -102,7 +110,11 @@ export function queryEventOccurrences(
           and(
             eq(events.hasRecurrence, true),
             lte(events.startAtUtc, rangeEndUtcMs),
-            or(isNull(events.recurrenceUntilUtc), gt(events.recurrenceUntilUtc, rangeStartUtcMs)),
+            // UNTIL limits starts: the last occurrence can still run into, or as an all-day date touch, the range.
+            or(isNull(events.recurrenceUntilUtc), gt(
+              sql`${events.recurrenceUntilUtc} + ${events.endAtUtc} - ${events.startAtUtc} + 86400000`,
+              rangeStartUtcMs,
+            )),
           ),
         ),
       ),
@@ -438,4 +450,206 @@ export async function deleteEvent(
 
   db.delete(calendarObjects).where(eq(calendarObjects.id, obj.id)).run();
   return { deleted: true, uid, scope: 'all' };
+}
+
+/** First dates of a rule, computed from the same resource and by the same code as a saved event. */
+export function previewRecurrence(
+  db: Db,
+  accountId: string,
+  query: RecurrencePreviewQuery,
+  targetTimezone: string,
+): RecurrencePreview {
+  const timezone = query.timezone ?? targetTimezone;
+  let calendarTimezone = 'UTC';
+  let rawIcs: string;
+  if (query.calendarId && query.uid) {
+    const calendar = assertCalendarOwnership(db, accountId, query.calendarId);
+    calendarTimezone = calendar.timezone ?? 'UTC';
+    const obj = db
+      .select()
+      .from(calendarObjects)
+      .where(and(eq(calendarObjects.calendarId, calendar.id), eq(calendarObjects.uid, query.uid),
+        eq(calendarObjects.componentType, 'VEVENT')))
+      .get();
+    if (!obj) throw new NotFoundError('Event not found');
+    rawIcs = mutateEventIcs(obj.rawIcs, {
+      rrule: query.rrule,
+      ...(query.start && {
+        start: query.start,
+        end: query.end,
+        isAllDay: query.isAllDay === undefined ? undefined : query.isAllDay === 'true',
+        timezone,
+      }),
+    });
+  } else {
+    if (!query.start || !query.end) throw new ValidationError('start and end are required');
+    if (parseIsoToUtcMs(query.end, timezone) < parseIsoToUtcMs(query.start, timezone)) {
+      throw new ValidationError('Event end time must be on or after start time');
+    }
+    rawIcs = createEventIcs({
+      uid: 'preview', summary: '', start: query.start, end: query.end,
+      isAllDay: query.isAllDay === 'true', timezone, rrule: query.rrule,
+    });
+  }
+
+  const found = expandCalendarObjectEvents({
+    objectId: 'preview', calendarId: 'preview', etag: null, syncStatus: 'synced', rawIcs,
+    rangeStartUtcMs: -Infinity, rangeEndUtcMs: Infinity, targetTimezone, calendarTimezone,
+    limit: RECURRENCE_PREVIEW_COUNT + 1,
+  });
+  return {
+    isAllDay: found[0]?.isAllDay ?? false,
+    startsUtcMs: found.slice(0, RECURRENCE_PREVIEW_COUNT).map(occurrence => occurrence.startUtcMs),
+    hasMore: found.length > RECURRENCE_PREVIEW_COUNT,
+  };
+}
+
+const MOVE_ERRORS = {
+  MOVE_NOT_SYNCED: [409, 'This event has unsynchronized changes or a conflict. Resolve it before moving.'],
+  MOVE_MEETING: [400, 'A meeting with participants cannot be moved, because the server could send cancellations or new invitations.'],
+  MOVE_TARGET_EXISTS: [409, 'The target calendar already contains this event. Nothing was moved.'],
+  MOVE_TARGET_UNVERIFIED: [502, 'Could not check the target calendar for this event. Nothing was moved.'],
+  MOVE_TARGET_REFUSED: [502, 'The target calendar did not accept the event. Nothing was moved.'],
+  MOVE_UNCONFIRMED: [502, 'The copy could not be confirmed. The original was kept, but a copy may also exist in the target calendar.'],
+  MOVE_SOURCE_CHANGED: [409, 'The event changed on the server. Nothing was moved. Synchronize and try again.'],
+  MOVE_SOURCE_REFUSED: [502, 'The source calendar did not allow removing the event. Nothing was moved.'],
+  MOVE_PARTIAL: [502, 'The original could not be removed, so the event may now be in both calendars.'],
+} as const;
+
+function moveError(code: keyof typeof MOVE_ERRORS): AppError {
+  const [status, message] = MOVE_ERRORS[code];
+  return new AppError(status, code, message);
+}
+
+/** A predictable name lets If-None-Match stop a concurrent copy; unusual UIDs must not shape the URL. */
+function moveHref(calendarHref: string, uid: string): string {
+  return buildObjectHref(calendarHref, /^\w[\w.-]{0,199}$/.test(uid) ? uid
+    : crypto.createHash('sha256').update(uid).digest('hex'));
+}
+
+async function resourceState(client: ICaldavClient, href: string): Promise<'present' | 'missing' | 'unknown'> {
+  try {
+    await client.getObject(href);
+    return 'present';
+  } catch (err) {
+    return err instanceof CaldavNotFoundError ? 'missing' : 'unknown';
+  }
+}
+
+/**
+ * Move a whole resource. The source is deleted only after the copy was read back from the target,
+ * and the copy is withdrawn only while the source is known to exist.
+ */
+export function moveEvent(
+  db: Db,
+  account: AccountRow,
+  uid: string,
+  input: MoveEventRequest,
+  options: ServiceClientOptions,
+): Promise<{ objectId: string; uid: string; etag: string | null; calendarId: string }> {
+  // Queued so that a sync cannot observe, or cache, only one half of the move.
+  return queueCalendarWrite(db, account.id, async () => {
+    const source = assertCalendarOwnership(db, account.id, input.calendarId);
+    const target = assertCalendarOwnership(db, account.id, input.targetCalendarId);
+    if (source.id === target.id) throw new ValidationError('Select a different calendar');
+    if (source.readOnly || target.readOnly) throw new ValidationError('Calendar is read-only');
+    if (!target.supportsVevent) throw new ValidationError('The target calendar does not support events');
+
+    const obj = db
+      .select()
+      .from(calendarObjects)
+      .where(and(eq(calendarObjects.calendarId, source.id), eq(calendarObjects.uid, uid),
+        eq(calendarObjects.componentType, 'VEVENT')))
+      .get();
+    if (!obj) throw new NotFoundError('Event not found');
+    if (obj.syncStatus !== 'synced') throw moveError('MOVE_NOT_SYNCED');
+    if (input.etag && normalizeEtag(input.etag) !== normalizeEtag(obj.etag)) throw moveError('MOVE_SOURCE_CHANGED');
+    if (isMeeting(obj.rawIcs)) throw moveError('MOVE_MEETING');
+    const cachedTarget = db
+      .select({ id: calendarObjects.id })
+      .from(calendarObjects)
+      .where(and(eq(calendarObjects.calendarId, target.id), eq(calendarObjects.uid, uid)))
+      .get();
+    if (cachedTarget) throw moveError('MOVE_TARGET_EXISTS');
+
+    const client = getClient(account, options);
+    let original;
+    try {
+      original = await client.getObject(obj.href);
+    } catch (err) {
+      if (err instanceof CaldavNotFoundError) throw moveError('MOVE_SOURCE_CHANGED');
+      throw err;
+    }
+    // Without a version the source could not be deleted conditionally.
+    const sourceEtag = normalizeEtag(original.etag);
+    if (!sourceEtag || sourceEtag !== normalizeEtag(obj.etag)) throw moveError('MOVE_SOURCE_CHANGED');
+
+    // The same UID may be stored under another file name, which If-None-Match cannot detect.
+    const taken = new Set<string>();
+    try {
+      await checkRemoteDuplicates(db, client, target, taken);
+    } catch {
+      throw moveError('MOVE_TARGET_UNVERIFIED');
+    }
+    if (taken.has(uid)) throw moveError('MOVE_TARGET_EXISTS');
+
+    const href = moveHref(target.href, uid);
+    const removeCopy = async (etag: string | null): Promise<boolean> => {
+      if (!etag) return false;
+      try {
+        await client.deleteObject(href, { ifMatch: etag });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    let created;
+    try {
+      created = await client.putObject(href, original.rawIcs, { ifNoneMatch: true });
+    } catch (err) {
+      if (err instanceof CaldavPreconditionError) throw moveError('MOVE_TARGET_EXISTS');
+      // An interrupted write may still have been stored. Never delete what was not confirmed as ours.
+      throw moveError(err instanceof CaldavAuthError || await resourceState(client, href) === 'missing'
+        ? 'MOVE_TARGET_REFUSED' : 'MOVE_UNCONFIRMED');
+    }
+
+    const contents = (ics: string) => JSON.stringify(parseCalendarObject(ics, source.timezone ?? 'UTC').events);
+    let copy;
+    try {
+      const saved = await client.getObject(href);
+      if (contents(saved.rawIcs) === contents(original.rawIcs)) copy = saved;
+    } catch {
+      // Handled below: an unreadable copy is not a confirmed one.
+    }
+    if (!copy) throw moveError(await removeCopy(created.etag) ? 'MOVE_TARGET_REFUSED' : 'MOVE_UNCONFIRMED');
+
+    const saveCopy = () => upsertCalendarObjectWithProjection(db, {
+      calendarId: target.id,
+      href,
+      etag: copy.etag,
+      rawIcs: copy.rawIcs,
+      calendarTimezone: target.timezone ?? 'UTC',
+      syncStatus: 'synced',
+    });
+
+    try {
+      await client.deleteObject(obj.href, { ifMatch: sourceEtag });
+    } catch (err) {
+      const changed = err instanceof CaldavPreconditionError;
+      const state = await resourceState(client, obj.href);
+      if (state !== 'missing') {
+        // After a timeout the server may still finish the delete, so only a clear refusal is undone.
+        if (state === 'present' && (changed || err instanceof CaldavAuthError) && await removeCopy(copy.etag)) {
+          throw moveError(changed ? 'MOVE_SOURCE_CHANGED' : 'MOVE_SOURCE_REFUSED');
+        }
+        saveCopy();
+        throw moveError('MOVE_PARTIAL');
+      }
+    }
+
+    const stored = saveCopy();
+    db.delete(calendarObjects).where(eq(calendarObjects.id, obj.id)).run();
+    return { objectId: stored.objectId, uid: stored.uid, etag: stored.etag, calendarId: target.id };
+  });
 }

@@ -1,16 +1,19 @@
 import { t } from '../../lib/i18n';
-import type { MessageKey } from '../../lib/messages';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from 'react';
 import type {
   CalendarDto,
   CreateEventRequest,
   EventOccurrenceDto,
   EventStatus,
+  MoveEventRequest,
   RecurrenceEditScope,
+  RecurrencePreviewQuery,
   UpdateEventRequest,
 } from '@calvora/shared';
-import { Calendar as CalendarIcon, Loader2, MapPin, Repeat, Trash2, X } from 'lucide-react';
+import { Calendar as CalendarIcon, Copy, Loader2, MapPin, Trash2, X } from 'lucide-react';
 import { IcsExportButton } from '../layout/IcsExportButton';
+import { MoveEventFields } from './MoveEventFields';
+import { RecurrenceFields } from './RecurrenceFields';
 import { ReminderFields } from './ReminderFields';
 import { changedReminders } from '../../lib/reminders';
 import type { ReminderNotifications } from '../../hooks/useReminderNotifications';
@@ -20,13 +23,18 @@ import {
   formatDateKey,
   formatDateTimeInputValue,
   getZonedParts,
+  isValidTimezone,
   parseDateTimeInputToIso,
 } from '../../lib/datetime';
 import {
   buildRruleFromFormState,
+  changedRrule,
+  NO_RECURRENCE,
   parseRruleToFormState,
+  recurrenceError,
+  ruleStartDateKey,
   type RecurrenceFormState,
-  type RecurrencePreset,
+  type RuleContext,
 } from '../../lib/rrule';
 
 export interface EventModalDraft {
@@ -36,6 +44,13 @@ export interface EventModalDraft {
   summary?: string;
   description?: string;
   linkedTodoUid?: string | null;
+  // Set when duplicating an event.
+  calendarId?: string;
+  location?: string;
+  reminderMinutes?: number[];
+  rrule?: string | null;
+  /** Keeps a copied series in its own timezone. */
+  timezone?: string;
 }
 
 interface EventModalProps {
@@ -43,6 +58,7 @@ interface EventModalProps {
   mode: 'create' | 'edit';
   calendars: CalendarDto[];
   timezone: string;
+  occurrences: EventOccurrenceDto[];
   initialEvent: EventOccurrenceDto | null;
   initialDraft: EventModalDraft | null;
   isSaving: boolean;
@@ -59,21 +75,23 @@ interface EventModalProps {
     scope: RecurrenceEditScope;
     recurrenceId: string | null;
   }) => void;
+  onDuplicate: (draft: EventModalDraft) => void;
+  onMove: (uid: string, input: MoveEventRequest) => void;
 }
-
-const RECURRENCE_PRESETS: Array<{ value: RecurrencePreset; label: MessageKey }> = [
-  { value: 'none', label: 'Does not repeat' },
-  { value: 'DAILY', label: 'Daily' },
-  { value: 'WEEKLY', label: 'Weekly' },
-  { value: 'WEEKDAYS', label: 'Weekdays (Mon-Fri)' },
-  { value: 'MONTHLY', label: 'Monthly' },
-  { value: 'YEARLY', label: 'Yearly' },
-  { value: 'CUSTOM', label: 'Custom RRULE' },
-];
 
 function utcMsToDateKey(utcMs: number, tz: string): string {
   const p = getZonedParts(utcMs, tz);
   return formatDateKey(p.year, p.month, p.day);
+}
+
+/** The first event of a series decides how its rule is read, not the selected occurrence. */
+function savedRuleContext(event: EventOccurrenceDto, displayTimezone: string): RuleContext {
+  const { isAllDay, timezone, startUtcMs } = event.series ?? event;
+  return {
+    isAllDay,
+    startUtcMs,
+    timezone: timezone === null || isValidTimezone(timezone) ? timezone : displayTimezone,
+  };
 }
 
 export function EventModal({
@@ -81,6 +99,7 @@ export function EventModal({
   mode,
   calendars,
   timezone,
+  occurrences,
   initialEvent,
   initialDraft,
   isSaving,
@@ -91,6 +110,8 @@ export function EventModal({
   onCreate,
   onUpdate,
   onDelete,
+  onDuplicate,
+  onMove,
 }: EventModalProps) {
   const writableCalendars = calendars.filter((c) => c.supportsVevent && !c.readOnly);
   const defaultCalendarId = writableCalendars[0]?.id;
@@ -111,12 +132,7 @@ export function EventModal({
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<EventStatus>('CONFIRMED');
   const [reminders, setReminders] = useState<number[]>([]);
-  const [recurrence, setRecurrence] = useState<RecurrenceFormState>({
-    preset: 'none',
-    interval: 1,
-    count: '',
-    customRrule: '',
-  });
+  const [recurrence, setRecurrence] = useState<RecurrenceFormState>(NO_RECURRENCE);
   const [scope, setScope] = useState<RecurrenceEditScope>('all');
   const [validationError, setValidationError] = useState<string | null>(null);
   // Null means the fields were just reset and the next render holds the clean values.
@@ -129,7 +145,7 @@ export function EventModal({
   const isDirty = isOpen && !isReadOnly && baseline !== null &&
     (formValues !== baseline || calendarId !== initialCalendarId);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen) return;
     setBaseline(null);
     setInitialCalendarId(mode === 'edit' && initialEvent ? initialEvent.calendarId : '');
@@ -155,18 +171,18 @@ export function EventModal({
       setDescription(initialEvent.description ?? '');
       const s = initialEvent.status;
       setStatus(s === 'TENTATIVE' || s === 'CANCELLED' ? s : 'CONFIRMED');
-      setRecurrence(parseRruleToFormState(initialEvent.rrule));
+      setRecurrence(parseRruleToFormState(initialEvent.rrule, savedRuleContext(initialEvent, timezone)));
       setReminders(initialEvent.reminderMinutes);
       return;
     }
 
-    setCalendarId('');
+    setCalendarId(initialDraft?.calendarId ?? '');
+    setInitialCalendarId(initialDraft?.calendarId ?? '');
     setSummary(initialDraft?.summary ?? '');
     setDescription(initialDraft?.description ?? '');
-    setLocation('');
+    setLocation(initialDraft?.location ?? '');
     setStatus('CONFIRMED');
-    setRecurrence({ preset: 'none', interval: 1, count: '', customRrule: '' });
-    setReminders([]);
+    setReminders(initialDraft?.reminderMinutes ?? []);
 
     const nowMs = Date.now();
     const startMs = initialDraft ? Date.parse(initialDraft.startIso) : nowMs;
@@ -181,18 +197,23 @@ export function EventModal({
       : utcMsToDateKey(endMs, timezone);
     setStartDate(startDk);
     setEndDate(endDk);
+    setRecurrence(parseRruleToFormState(initialDraft?.rrule, {
+      isAllDay: draftAllDay,
+      timezone: initialDraft?.timezone ?? timezone,
+      startUtcMs: draftAllDay ? Date.parse(dateKeyToStartOfDayIso(startDk, 'UTC')) : startMs,
+    }));
   }, [isOpen, mode, initialEvent, initialDraft, timezone]);
 
   // Calendar metadata changes on every sync. Only initialize an empty selection;
   // never clear a draft or silently move it if its calendar stops being writable.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isOpen && mode === 'create' && !calendarId && defaultCalendarId) {
       setCalendarId(defaultCalendarId);
       setInitialCalendarId(defaultCalendarId);
     }
   }, [isOpen, mode, calendarId, defaultCalendarId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isOpen && baseline === null) setBaseline(formValues);
   }, [isOpen, baseline, formValues]);
 
@@ -220,6 +241,49 @@ export function EventModal({
 
   if (!isOpen) return null;
 
+  const confirmSeries = (question: string) => {
+    if (!initialEvent) return false;
+    const visible = occurrences.filter(event => event.objectId === initialEvent.objectId)
+      .sort((a, b) => a.startUtcMs - b.startUtcMs);
+    const dates = (visible.length ? visible : [initialEvent]).slice(0, 5).map(event =>
+      event.isAllDay ? new Date(event.startUtcMs).toISOString().slice(0, 10)
+        : formatDateTimeInputValue(event.startUtcMs, timezone).replace('T', ' '));
+    return window.confirm(question + '\n\n' + t('Current examples: {dates}', { dates: dates.join(', ') }));
+  };
+
+  // A year typed with too many digits would overflow Date while the form renders.
+  const hasTimes = (isAllDay ? [startDate, endDate] : [startDateTime, endDateTime]).every((v) => /^\d{4}-/.test(v));
+  // All-day events are stored as UTC midnights with an exclusive end.
+  const startIso = !hasTimes ? '' : isAllDay
+    ? dateKeyToStartOfDayIso(startDate, 'UTC') : parseDateTimeInputToIso(startDateTime, timezone);
+  const endIso = !hasTimes ? '' : isAllDay
+    ? dateKeyToStartOfDayIso(addDaysToDateKey(endDate, 1), 'UTC') : parseDateTimeInputToIso(endDateTime, timezone);
+
+  // Compare the displayed values, not rounded ISO timestamps. An occurrence's
+  // dates must not replace the series anchor during a metadata-only edit.
+  const timeChanged = !initialEvent || isAllDay !== initialEvent.isAllDay || (isAllDay
+    ? startDate !== utcMsToDateKey(initialEvent.startUtcMs, 'UTC') ||
+      endDate !== utcMsToDateKey(Math.max(initialEvent.startUtcMs, initialEvent.endUtcMs - 1), 'UTC')
+    : startDateTime !== formatDateTimeInputValue(initialEvent.startUtcMs, timezone) ||
+      endDateTime !== formatDateTimeInputValue(initialEvent.endUtcMs, timezone));
+
+  const savedTimezone = mode === 'create' ? initialDraft?.timezone ?? timezone : timezone;
+  const savedContext = initialEvent && savedRuleContext(initialEvent, timezone);
+  const ruleContext: RuleContext = timeChanged || !savedContext
+    ? { isAllDay, timezone: savedTimezone, startUtcMs: hasTimes ? Date.parse(startIso) : Date.now() }
+    : savedContext;
+  const ruleStartDate = ruleStartDateKey(ruleContext, timezone);
+  const validTimes = hasTimes && (!timeChanged || Date.parse(endIso) > Date.parse(startIso));
+  const previewRule = validTimes && !recurrenceError(recurrence, ruleStartDate)
+    ? buildRruleFromFormState(recurrence, ruleContext) : null;
+  const preview: RecurrencePreviewQuery | null = previewRule === null ? null : {
+    rrule: previewRule,
+    ...(initialEvent ? { calendarId: initialEvent.calendarId, uid: initialEvent.uid } : {}),
+    ...(timeChanged ? {
+      start: startIso, end: endIso, isAllDay: isAllDay ? 'true' : 'false', timezone: savedTimezone,
+    } : {}),
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     setValidationError(null);
@@ -234,38 +298,24 @@ export function EventModal({
       return;
     }
 
-    let startIso: string;
-    let endIso: string;
-    if (isAllDay) {
-      if (!startDate || !endDate) {
-        setValidationError(t('Start and end dates are required.'));
-        return;
-      }
-      startIso = dateKeyToStartOfDayIso(startDate, 'UTC');
-      const exclusiveEndKey = addDaysToDateKey(endDate, 1);
-      endIso = dateKeyToStartOfDayIso(exclusiveEndKey, 'UTC');
-    } else {
-      if (!startDateTime || !endDateTime) {
-        setValidationError(t('Start and end times are required.'));
-        return;
-      }
-      startIso = parseDateTimeInputToIso(startDateTime, timezone);
-      endIso = parseDateTimeInputToIso(endDateTime, timezone);
+    if (!hasTimes) {
+      setValidationError(isAllDay ? t('Start and end dates are required.') : t('Start and end times are required.'));
+      return;
     }
-
-    // Compare the displayed values, not rounded ISO timestamps. An occurrence's
-    // dates must not replace the series anchor during a metadata-only edit.
-    const timeChanged = !initialEvent || isAllDay !== initialEvent.isAllDay || (isAllDay
-      ? startDate !== utcMsToDateKey(initialEvent.startUtcMs, 'UTC') ||
-        endDate !== utcMsToDateKey(Math.max(initialEvent.startUtcMs, initialEvent.endUtcMs - 1), 'UTC')
-      : startDateTime !== formatDateTimeInputValue(initialEvent.startUtcMs, timezone) ||
-        endDateTime !== formatDateTimeInputValue(initialEvent.endUtcMs, timezone));
     if (timeChanged && Date.parse(endIso) <= Date.parse(startIso)) {
       setValidationError(t('End time must be after start time.'));
       return;
     }
 
-    const rruleValue = buildRruleFromFormState(recurrence);
+    const newRule = savedContext
+      ? changedRrule(recurrence, initialEvent.rrule, savedContext, ruleContext)
+      : buildRruleFromFormState(recurrence, ruleContext);
+    const ruleError = newRule === undefined || (mode === 'edit' && scope === 'this')
+      ? null : recurrenceError(recurrence, ruleStartDate);
+    if (ruleError) {
+      setValidationError(t(ruleError));
+      return;
+    }
 
     if (mode === 'create') {
       onCreate({
@@ -274,11 +324,11 @@ export function EventModal({
         start: startIso,
         end: endIso,
         isAllDay,
-        timezone,
+        timezone: savedTimezone,
         location: location.trim() ? location.trim() : null,
         description: description.trim() ? description.trim() : null,
         status,
-        rrule: rruleValue,
+        rrule: newRule,
         linkedTodoUid: initialDraft?.linkedTodoUid ?? null,
         reminderMinutes: reminders,
       });
@@ -286,8 +336,13 @@ export function EventModal({
     }
 
     if (initialEvent) {
-      if (initialEvent.isRecurring && scope === 'all' && timeChanged &&
-          !window.confirm(t('Use these dates as the new start and end of the first event in the series?'))) return;
+      if (initialEvent.isRecurring && scope === 'all' && (timeChanged || newRule !== undefined)) {
+        const question = timeChanged
+          ? t('Use these dates as the new start and end of the first event in the series?') +
+            '\n' + (isAllDay ? startDate + ' – ' + endDate : startDateTime + ' – ' + endDateTime)
+          : t('Change the recurrence of the entire series?');
+        if (!confirmSeries(question)) return;
+      }
       onUpdate(initialEvent.uid, {
         calendarId: initialEvent.calendarId,
         etag: initialEvent.etag,
@@ -300,8 +355,7 @@ export function EventModal({
         location: location === (initialEvent.location ?? '') ? undefined : location.trim() || null,
         description: description === (initialEvent.description ?? '') ? undefined : description.trim() || null,
         status: status === (initialEvent.status ?? 'CONFIRMED') ? undefined : status,
-        rrule: scope === 'this' || rruleValue === buildRruleFromFormState(parseRruleToFormState(initialEvent.rrule))
-          ? undefined : rruleValue,
+        rrule: initialEvent.isRecurring && scope === 'this' ? undefined : newRule,
         reminderMinutes: changedReminders(initialEvent.reminderMinutes, reminders),
       });
     }
@@ -310,7 +364,7 @@ export function EventModal({
   const handleDeleteClick = () => {
     if (!initialEvent) return;
     if (initialEvent.isRecurring && scope === 'all' &&
-        !window.confirm(t('Delete the entire series, including all occurrences?'))) return;
+        !confirmSeries(t('Delete the entire series, including all occurrences?'))) return;
     onDelete({
       uid: initialEvent.uid,
       calendarId: initialEvent.calendarId,
@@ -319,6 +373,37 @@ export function EventModal({
       recurrenceId: initialEvent.isRecurring
         ? initialEvent.recurrenceId ?? initialEvent.start
         : null,
+    });
+  };
+
+  const handleDuplicate = () => {
+    if (!initialEvent || (isDirty && !window.confirm(t('Discard unsaved changes?')))) return;
+    const wholeSeries = initialEvent.isRecurring && scope === 'all';
+    const event = wholeSeries ? { ...initialEvent, ...initialEvent.series } : initialEvent;
+    // Drafts hold all-day dates as local midnights, like a day selected in the grid.
+    const toIso = (ms: number) => event.isAllDay
+      ? dateKeyToStartOfDayIso(utcMsToDateKey(ms, 'UTC'), timezone) : new Date(ms).toISOString();
+    onDuplicate({
+      startIso: toIso(event.startUtcMs),
+      endIso: toIso(event.endUtcMs),
+      isAllDay: event.isAllDay,
+      summary: event.summary,
+      description: event.description ?? '',
+      location: event.location ?? '',
+      reminderMinutes: event.reminderMinutes,
+      rrule: wholeSeries ? event.rrule : null,
+      timezone: event.timezone && isValidTimezone(event.timezone) ? event.timezone : undefined,
+      calendarId: writableCalendars.find((c) => c.id === event.calendarId)?.id,
+    });
+  };
+
+  const handleMove = (target: CalendarDto) => {
+    if (!initialEvent || (isDirty && !window.confirm(t('Discard unsaved changes?')))) return;
+    if (initialEvent.isRecurring && !confirmSeries(
+      t('Move the entire series, including changed occurrences, to {calendar}?', { calendar: target.displayName }))) return;
+    setValidationError(null);
+    onMove(initialEvent.uid, {
+      calendarId: initialEvent.calendarId, targetCalendarId: target.id, etag: initialEvent.etag,
     });
   };
 
@@ -509,61 +594,16 @@ export function EventModal({
           </div>
 
           {!(mode === 'edit' && scope === 'this') && (
-            <div className='space-y-2'>
-              <label className='block text-xs font-medium text-slate-600'>
-                <span className='inline-flex items-center gap-1'>
-                  <Repeat className='w-3.5 h-3.5 text-slate-400' />
-                  {t('Recurrence')}
-                </span>
-              </label>
-              <div className='grid grid-cols-1 sm:grid-cols-3 gap-2'>
-                <select
-                  disabled={isReadOnly}
-                  value={recurrence.preset}
-                  onChange={(e) =>
-                    setRecurrence((prev) => ({
-                      ...prev,
-                      preset: e.target.value as RecurrencePreset,
-                    }))
-                  }
-                  className='sm:col-span-2 px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500'
-                >
-                  {RECURRENCE_PRESETS.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {t(p.label)}
-                    </option>
-                  ))}
-                </select>
-
-                {recurrence.preset !== 'none' && recurrence.preset !== 'CUSTOM' && (
-                  <input
-                    type='number'
-                    min={1}
-                    max={999}
-                    disabled={isReadOnly}
-                    value={recurrence.count}
-                    onChange={(e) =>
-                      setRecurrence((prev) => ({ ...prev, count: e.target.value }))
-                    }
-                    placeholder={t('Count (forever)')}
-                    className='px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
-                  />
-                )}
-              </div>
-
-              {recurrence.preset === 'CUSTOM' && (
-                <input
-                  type='text'
-                  disabled={isReadOnly}
-                  value={recurrence.customRrule}
-                  onChange={(e) =>
-                    setRecurrence((prev) => ({ ...prev, customRrule: e.target.value }))
-                  }
-                  placeholder='FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=10'
-                  className='w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500'
-                />
-              )}
-            </div>
+            <RecurrenceFields
+              value={recurrence}
+              onChange={setRecurrence}
+              disabled={isReadOnly}
+              context={ruleContext}
+              startDateKey={ruleStartDate}
+              timezone={timezone}
+              preview={preview}
+              checkStart={timeChanged}
+            />
           )}
 
           <div>
@@ -603,6 +643,17 @@ export function EventModal({
             notifications={notifications}
           />
 
+          {mode === 'edit' && initialEvent && !isReadOnly && (
+            <MoveEventFields
+              key={initialEvent.objectId}
+              targets={writableCalendars.filter((c) => c.id !== initialEvent.calendarId)}
+              isRecurring={initialEvent.isRecurring}
+              synced={initialEvent.syncStatus === 'synced'}
+              disabled={isSaving || isDeleting}
+              onMove={handleMove}
+            />
+          )}
+
           {combinedError && (
             <div
               role='alert'
@@ -613,7 +664,19 @@ export function EventModal({
           )}
 
           <div className='flex flex-wrap gap-2 items-center justify-between pt-2 border-t border-slate-100'>
-            <div>
+            <div className='flex flex-wrap items-center gap-1'>
+              {mode === 'edit' && initialEvent && writableCalendars.length > 0 && (
+                <button
+                  type='button'
+                  onClick={handleDuplicate}
+                  disabled={isDeleting || isSaving}
+                  className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50'
+                >
+                  <Copy className='w-3.5 h-3.5' />
+                  {!initialEvent.isRecurring ? t('Duplicate event')
+                    : scope === 'this' ? t('Duplicate occurrence') : t('Duplicate series')}
+                </button>
+              )}
               {mode === 'edit' && !isReadOnly && (
                 <button
                   type='button'

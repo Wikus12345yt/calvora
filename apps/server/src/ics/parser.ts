@@ -190,6 +190,11 @@ function parseVEvent(vevent: ICAL.Component, calendarTz: string): ParsedEventCom
   };
 }
 
+/** Read from the stored resource so rows cached by older versions need no migration. */
+export function dueIsDate(rawIcs: string): boolean {
+  return /^DUE(?:;[^:\r\n]*)?:\d{8}[ \t]*\r?$/im.test(rawIcs);
+}
+
 function parseVTodo(vtodo: ICAL.Component, calendarTz: string): ParsedTodoComponent {
   const uid = getStringProp(vtodo, 'uid') ?? '';
   const summary = getStringProp(vtodo, 'summary') ?? '';

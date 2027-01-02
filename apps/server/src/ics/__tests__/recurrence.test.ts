@@ -205,6 +205,27 @@ describe('moving an entire series', () => {
     ]);
   });
 
+  it('round-trips timed and all-day series with extra dates, alarms and custom fields', () => {
+    const source = WEEKLY_SERIES_ICS.replace('END:VEVENT', [
+      'RDATE:20260620T090000Z,20260621T090000Z', 'X-CLIENT:private',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Keep', 'TRIGGER:-PT15M', 'END:VALARM', 'END:VEVENT',
+    ].join('\r\n'));
+    const days = mutateEventIcs(source, {
+      scope: 'all', start: '2026-06-01T00:00:00Z', end: '2026-06-02T00:00:00Z',
+      isAllDay: true, timezone: 'UTC',
+    });
+    expect(days).toContain('EXDATE;VALUE=DATE:20260608');
+    expect(days).toContain('RDATE;VALUE=DATE:20260620');
+    const timed = mutateEventIcs(days, {
+      scope: 'all', start: '2026-06-01T09:00:00Z', end: '2026-06-01T10:00:00Z',
+      isAllDay: false, timezone: 'UTC',
+    });
+    expect(expand(timed)).toEqual(expand(source));
+    expect(timed).toContain('RDATE:20260621T090000Z');
+    expect(timed).toContain('X-CLIENT:private');
+    expect(timed).toContain('TRIGGER:-PT15M');
+  });
+
   it('moves renamed and deleted occurrences by local time across a clock change', () => {
     const renamed = mutateEventIcs(DST_WARSAW_SERIES_ICS, {
       scope: 'this', recurrenceId: '2026-03-29T07:00:00.000Z', summary: 'Renamed',

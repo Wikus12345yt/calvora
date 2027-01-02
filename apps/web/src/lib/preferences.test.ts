@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   formatHeaderRangeLabel, formatHourLabel, formatTimeInTimezone, getMonthGridDateKeys, getViewRange, getWeekDateKeys,
 } from './datetime';
-import { parsePreferences } from './preferences';
+import {
+  getCalendarPreferences, moveCalendar, orderCalendars, parseCalendarPreferences, parsePreferences,
+  updateCalendarPreferences, visibilityChanges, visibilityToRestore, withDefaultFirst,
+} from './preferences';
 
 describe('display preferences', () => {
   it('falls back to Monday and 24-hour time for missing or damaged values', () => {
@@ -50,5 +53,64 @@ describe('display preferences', () => {
     expect(formatTimeInTimezone(at('15:30'), 'UTC')).toBe('15:30');
     expect([formatHourLabel(9, '24h'), formatHourLabel(9, '12h'), formatHourLabel(12, '12h')])
       .toEqual(['09:00', '9 AM', '12 PM']);
+  });
+});
+
+describe('calendar preferences', () => {
+  const list = (...ids: string[]) => ids.map((id) => ({ id, visible: true }));
+  const ids = (calendars: Array<{ id: string }>) => calendars.map((calendar) => calendar.id).join('');
+  const empty = { order: [], eventCalendarId: null, taskCalendarId: null, previousVisibility: null };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('ignores damaged stored values and keeps the valid ones', () => {
+    for (const raw of [null, 'null', '{', '[]', '7', '{"order":"a","eventCalendarId":3,"taskCalendarId":"","previousVisibility":{"a":"yes"}}']) {
+      expect(parseCalendarPreferences(raw), String(raw)).toEqual(empty);
+    }
+    expect(parseCalendarPreferences('{"order":["b",5,null,"b","a"],"taskCalendarId":"a","previousVisibility":[]}'))
+      .toEqual({ ...empty, order: ['b', 'a'], taskCalendarId: 'a' });
+  });
+
+  it('stores choices per account and survives blocked storage', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    });
+    updateCalendarPreferences('first', { order: ['b', 'a'], eventCalendarId: 'b' });
+    expect(getCalendarPreferences('second')).toEqual(empty);
+    updateCalendarPreferences('second', { order: ['c'] });
+    expect(getCalendarPreferences('first')).toEqual({ ...empty, order: ['b', 'a'], eventCalendarId: 'b' });
+    expect([...stored.keys()]).toEqual(['calvora-calendars:first', 'calvora-calendars:second']);
+
+    const blocked = () => { throw new Error('blocked'); };
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+    updateCalendarPreferences('third', { taskCalendarId: 'x' });
+    expect(getCalendarPreferences('third').taskCalendarId).toBe('x');
+  });
+
+  it('orders known calendars, appends new ones and ignores removed ones', () => {
+    expect(ids(orderCalendars(list('a', 'b', 'c', 'd'), ['c', 'gone', 'a']))).toBe('cabd');
+    expect(moveCalendar(list('a', 'b', 'c'), 'b', -1).join('')).toBe('bac');
+    expect(moveCalendar(list('a', 'b', 'c'), 'b', 1).join('')).toBe('acb');
+    expect(moveCalendar(list('a', 'b', 'c'), 'a', -1).join('')).toBe('abc');
+    expect(moveCalendar(list('a', 'b', 'c'), 'c', 1).join('')).toBe('abc');
+  });
+
+  it('puts the default first and falls back when it disappears or becomes read-only', () => {
+    const calendars = [{ id: 'a', readOnly: false }, { id: 'b', readOnly: false }, { id: 'c', readOnly: true }];
+    const target = (defaultId: string | null) => withDefaultFirst(calendars, defaultId).find((cal) => !cal.readOnly)?.id;
+    expect([target('b'), target('c'), target('gone'), target(null)]).toEqual(['b', 'a', 'a', 'a']);
+  });
+
+  it('returns from "show only" to the earlier visibility without touching new calendars', () => {
+    const before = [{ id: 'a', visible: true }, { id: 'b', visible: false }, { id: 'c', visible: true }];
+    const previous = visibilityToRestore(before, null);
+    const only = visibilityChanges(before, { a: false, b: true, c: false });
+    expect(only).toEqual({ a: false, b: true, c: false });
+    const solo = before.map((cal) => ({ ...cal, visible: only[cal.id]! }));
+    // Going straight to another single calendar still returns to the original state.
+    expect(visibilityToRestore(solo, previous)).toBe(previous);
+    expect(visibilityChanges([...solo, { id: 'new', visible: true }], previous)).toEqual({ a: true, b: false, c: true });
+    expect(visibilityChanges(before, previous)).toEqual({});
   });
 });

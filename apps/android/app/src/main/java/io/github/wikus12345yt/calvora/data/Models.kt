@@ -47,6 +47,9 @@ data class EventOccurrence(
     val isRecurring: Boolean,
     val recurrenceId: String? = null,
     val reminderMinutes: List<Int> = emptyList(),
+    val status: String? = null,
+    /** The rule of the whole series. Null for a series made only of extra dates or changed occurrences. */
+    val rrule: String? = null,
 )
 
 @Serializable
@@ -68,6 +71,22 @@ data class Todo(
 
 @Serializable
 data class ConnectRequest(val serverUrl: String, val username: String, val password: String, val timezone: String)
+
+@Serializable
+data class SearchResult(
+    val id: String,
+    val objectId: String,
+    val calendarId: String,
+    val calendarName: String,
+    val componentType: String,
+    val summary: String,
+    /** For a series this is its first date. */
+    val atUtcMs: Long? = null,
+    val isAllDay: Boolean,
+)
+
+@Serializable
+data class SearchResponse(val results: List<SearchResult>, val hasMore: Boolean)
 
 @Serializable
 internal data class CalendarList(val calendars: List<CalendarInfo>)

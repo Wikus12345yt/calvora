@@ -118,4 +118,18 @@ class CalvoraApiTest {
         assertNull(conflict.remoteIcs)
         assertEquals("Local", conflict.localSummary)
     }
+
+    @Test fun `encodes search text and changes visibility`() = runBlocking {
+        reply(200, """{"results":[{"id":"e","objectId":"o","calendarId":"c","calendarName":"Work","componentType":"VEVENT",
+            "summary":"Kawa","atUtcMs":1,"isAllDay":false}],"hasMore":true}""")
+        reply(200, """{"calendar":{}}""")
+        val found = api.search("50% & żół")
+        assertEquals("50% & żół", server.takeRequest().url.queryParameter("q"))
+        assertEquals("Kawa", found.results.single().summary)
+        assertTrue(found.hasMore)
+        api.setCalendarVisible("c", false)
+        val request = server.takeRequest()
+        assertEquals("PATCH /api/calendars/c", "${request.method} ${request.target}")
+        assertEquals("""{"visible":false}""", request.body?.utf8())
+    }
 }

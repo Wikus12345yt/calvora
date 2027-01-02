@@ -47,6 +47,7 @@ export const ListTodosQuerySchema = z.object({
 export type ListTodosQuery = z.infer<typeof ListTodosQuerySchema>;
 
 export const CreateTodoRequestSchema = z.object({
+  requestId: z.string().regex(/^[0-9a-f]{32}$/).optional(),
   calendarId: z.string().min(1),
   summary: z.string().min(1, 'Summary is required').max(500),
   description: z.string().max(20000).nullable().optional(),

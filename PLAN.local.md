@@ -4,7 +4,7 @@ This is the public, version-controlled backlog for Android, the web app and the 
 
 **Current baseline:** [v0.2.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.2.0) is stable. [v0.3.0](docs/TODO_V0_3.md) is in development. Android preview versions are independent of server versions. See the [changelog](CHANGELOG.md) for shipped features.
 
-**Next:** test Android dev.3 on a phone, implement opt-in local notifications and background sync, and complete the v0.3 release checks. Keep Calvora lightweight, self-hosted and free of tracking. Preserve third-party iCalendar fields and use conditional writes.
+**Next:** test Android dev.5 on a phone, including reminder delivery, reboot and battery saving, verify the ARM64 image and complete the v0.3 release checks. Decide whether the finished v0.4 work ships with v0.3 or separately; the remaining v0.4 scope is in [docs/TODO_V0_4.md](docs/TODO_V0_4.md). Keep Calvora lightweight, self-hosted and free of tracking. Preserve third-party iCalendar fields and use conditional writes.
 
 ## Native Android — Kotlin and Jetpack Compose
 
@@ -21,16 +21,18 @@ This is the public, version-controlled backlog for Android, the web app and the 
 
 ### dev.4 — alerts and background sync
 
-- [ ] Add opt-in Android notifications, channels and permission handling. Explain denial and provide a settings shortcut. Hide private content on the lock screen by default.
-- [ ] Schedule local reminders from synced events. Handle recurring exceptions, all-day events, timezone changes, reboot and power restrictions. Document delivery limits.
-- [ ] Use WorkManager for periodic sync with connectivity constraints, backoff and manual refresh coordination. Show last successful sync and errors.
-- [ ] Deduplicate alerts, reschedule edits and cancel obsolete work on deletion, account switch, logout or session expiry. Test offline recovery and battery-saving modes.
+- [x] Add opt-in Android notifications, channels and permission handling. Explain denial and provide a settings shortcut. Hide private content on the lock screen by default.
+- [x] Schedule local reminders from synced events. Handle recurring exceptions, all-day events, timezone changes and reboot. Document delivery limits.
+- [x] Use WorkManager for periodic sync with connectivity constraints, backoff and manual refresh coordination. Show last successful sync and errors.
+- [x] Deduplicate alerts, reschedule edits and cancel obsolete work on deletion, account switch, logout or session expiry. Covered by Robolectric on API 26 and 36, not on a device.
+- [ ] Test delivery, reboot, permission changes, offline recovery and battery-saving modes on a phone.
 
 ### dev.5 — everyday use
 
-- [ ] Add hourly day and week views, swipe navigation, search and calendar visibility filters.
-- [ ] Add preferences, default calendars, event duplication and advanced recurrence editing without simplifying unsupported rules.
-- [ ] Improve conflict comparison beyond titles and raw ICS. Keep drafts accessible while reviewing conflicts.
+- [x] Add hourly day and week views, swipe navigation, search and calendar visibility filters.
+- [x] Add preferences, default calendars, event duplication and editing of simple series rules. Unsupported rules are read-only and preserved.
+- [ ] Edit rules with weekdays, positions or an end date on Android.
+- [x] Improve conflict comparison beyond titles and raw ICS. Keep drafts accessible while reviewing conflicts.
 
 ### dev.6 — Android integration
 
@@ -45,27 +47,36 @@ This is the public, version-controlled backlog for Android, the web app and the 
 - [x] Regression: renaming a task due at 15:30 preserves 15:30. Distinguish DATE from DATE-TIME, allow time editing and only remove the due date explicitly.
 - [x] Regression: a failed task POST (503) preserves the draft; retry creates one item in the tested case. Late success does not erase newer input. Warn before discarding event edits.
 - [x] Basic upgrade from v0.2 on the same test volume: session, stored data and remote writes verified. Earlier incorrect dates are not repaired automatically.
-- [ ] Extend coverage for series converted between timed and all-day, RDATE, moved exceptions, timezones, alarms and unknown properties. Show example dates before destructive series changes.
-- [ ] Protect unsaved task edits and in-flight writes across navigation, logout and failed requests. Verify focus, keyboard dismissal, retries after ambiguous network failures and account isolation.
-- [ ] Reproduce the original series, due-time and draft issues separately on v0.2.0. If confirmed and v0.3 is delayed, evaluate a v0.2.1 patch.
-- [ ] Fix narrow-screen timezone truncation. Verify PL/EN layouts, real phone PWA installation and mobile browser behavior.
-- [ ] Repeat upgrade on a disposable copy with the same application secret. Verify conflicts, exceptions, first sync, SQLite integrity and rollback from backup. Never modify production volumes during testing.
-- [ ] Verify AMD64 and ARM64 images on hardware or approved emulation. Record the platform; check health, non-root execution, manifest, sign-in, sync, writes and restart against Radicale and Baïkal.
+- [x] Extend coverage for series converted between timed and all-day, RDATE, moved exceptions, timezones, alarms and unknown properties. Show example dates before destructive series changes.
+- [x] Protect unsaved task edits and in-flight writes across navigation, logout and failed requests. Verify focus, keyboard dismissal, retries after ambiguous network failures and account isolation.
+- [x] Reproduce the original series, due-time and draft issues separately on v0.2.0. All three are confirmed there and fixed in v0.3.
+- [ ] Decide whether to publish a v0.2.1 patch if v0.3 is delayed.
+- [x] Fix narrow-screen timezone truncation.
+- [ ] Verify PL/EN layouts, real phone PWA installation and mobile browser behavior.
+- [x] Repeat upgrade on a disposable copy with the same application secret. Verify conflicts, exceptions, first sync, SQLite integrity and rollback from backup. Never modify production volumes during testing.
+- [x] Verify the AMD64 image on Linux hardware: health, non-root execution, manifest, sign-in, sync, writes and restart against Radicale and Baïkal.
+- [ ] Verify the ARM64 image on hardware or approved emulation. Check health, non-root execution, manifest, sign-in, sync, writes and restart against Radicale and Baïkal.
 - [ ] Run type checks, builds, unit tests, live integrations, Chromium E2E, Android checks and production dependency audit on the final revision. Review the diff, CI and untested cases.
 - [ ] Obtain explicit release approval before merging to main, tagging or moving latest. Update versions, README, changelog, upgrade instructions and checklist. Recheck CI after merge.
 - [ ] Publish GitHub release notes and verify tag CI, public GHCR 0.3.0 and latest digests, both architectures and startup. Record results and remove only disposable QA resources.
 
 ## v0.4.0 — everyday productivity
 
-- [ ] Confirm scope and create a focused release checklist in docs. Keep this plan as the cross-platform roadmap.
-- [ ] Extend Agenda with overdue and current tasks, day groups, week navigation, quick completion, scheduling without dragging and shortcut A.
+- [x] Confirm scope and create a focused release checklist in docs. Keep this plan as the cross-platform roadmap.
+- [x] Extend Agenda with overdue and current tasks, day groups, week navigation, quick completion, scheduling without dragging and shortcut A.
 - [ ] Improve touch navigation, gestures and PWA install guidance where supported.
-- [ ] Compare title, times, location and description side by side, with optional ICS details. Support local, remote, keep both and remote deletion. Add ETag-safe undo for deleted tasks and events.
-- [ ] Build a graphical recurrence editor: intervals, weekdays, last Friday, first working day, count, end date, no end, five-date preview and this-and-following edits. Preserve unfamiliar rules.
-- [ ] Duplicate events, copy/paste and move between calendars. Confirm the target write before deleting the source and recover from partial failure.
-- [ ] Calendar ordering, groups, separate event/task defaults, show-only and permissions. Consider deletion only with explicit approval, export and confirmation.
-- [ ] Task overdue view, sorting, priority, categories, labels, completion percentage and reminders. Evaluate subtasks and optional Kanban.
-- [ ] Search by calendar, date, type, status and overdue state. Add relevance/date sorting, pagination beyond 30 results and next occurrence in range. Consider calendar:, after:, type: and status: operators.
+- [x] Compare title, times, location and description side by side, with optional ICS details. Support local, remote, keep both and remote deletion.
+- [ ] Add ETag-safe undo for deleted tasks and events.
+- [x] Build a graphical recurrence editor: intervals, weekdays, last Friday, first working day, count, end date, no end and five-date preview. Preserve unfamiliar rules.
+- [ ] Edit this and following occurrences.
+- [x] Duplicate events and move them between calendars. Confirm the target write before deleting the source and recover from partial failure.
+- [ ] Copy and paste events.
+- [x] Calendar ordering, separate event/task defaults and show-only.
+- [ ] Calendar groups and permissions. Consider deletion only with explicit approval, export and confirmation.
+- [x] Task overdue view, sorting, priority, categories and completion percentage.
+- [ ] Task reminders. Evaluate subtasks and optional Kanban.
+- [x] Search by calendar, date, type, status and overdue state, with relevance/date sorting, pagination beyond 30 results and calendar:, after:, type: and status: operators.
+- [ ] Open the next occurrence in range from a recurring search result.
 - [ ] Default reminders, 5/10/30-minute snooze, notification history and translated server errors.
 
 ## v0.5.0 — reliability, privacy and self-hosting

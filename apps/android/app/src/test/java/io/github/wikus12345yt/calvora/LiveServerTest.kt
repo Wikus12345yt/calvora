@@ -8,6 +8,7 @@ import io.github.wikus12345yt.calvora.ui.EventDraft
 import io.github.wikus12345yt.calvora.ui.RepeatRule
 import io.github.wikus12345yt.calvora.ui.Frequency
 import io.github.wikus12345yt.calvora.ui.TodoDraft
+import io.github.wikus12345yt.calvora.ui.compareVersions
 import io.github.wikus12345yt.calvora.ui.eventDraft
 import io.github.wikus12345yt.calvora.ui.eventPayload
 import io.github.wikus12345yt.calvora.ui.todoDraft
@@ -127,6 +128,63 @@ class LiveServerTest {
             assertEquals(expected, series().map { java.time.Instant.ofEpochMilli(it.startUtcMs).toString() })
         } finally {
             series().firstOrNull()?.let { api.deleteEvent(it, entireSeries = true) }
+            api.logout()
+        }
+    }
+
+    @Test fun `changes a rule, finds the series and compares a real conflict`() = runBlocking {
+        connect()
+        val calendar = api.calendars().first { it.supportsVevent && !it.readOnly && it.visible }
+        val start = LocalDateTime.parse("2027-03-01T09:00")
+        val draft = EventDraft(null, calendar.id, name, start = start, end = start.plusHours(1), location = "Sala 1, piętro 2",
+            repeat = RepeatRule(Frequency.DAILY, 5))
+        try {
+            api.createEvent(eventPayload(draft, zone))
+            val original = found(name)[1]
+            assertEquals(RepeatRule(Frequency.DAILY, 5), eventDraft(original, zone).repeat)
+            val weekly = eventDraft(original, zone).copy(entireSeries = true, repeat = RepeatRule(Frequency.WEEKLY, 2))
+            api.updateEvent(original.uid, eventPayload(weekly, zone))
+            val series = found(name)
+            assertEquals(listOf("2027-03-01", "2027-03-08"), series.map { eventDraft(it, zone).start.toLocalDate().toString() })
+
+            val result = api.search(name).results.single()
+            assertEquals("VEVENT", result.componentType)
+            assertEquals(series[0].startUtcMs, result.atUtcMs)
+
+            // The second edit still uses the first ETag.
+            val renamed = eventDraft(series[0], zone).copy(entireSeries = true, location = "Sala 2")
+            api.updateEvent(original.uid, eventPayload(renamed, zone))
+            try {
+                api.updateEvent(original.uid, eventPayload(renamed.copy(location = "Sala 3"), zone))
+                fail("An outdated ETag must be rejected")
+            } catch (e: ApiException) {
+                assertTrue("${e.status} ${e.code}", e.isConflict)
+            }
+            val conflict = api.conflicts().single { it.objectId == original.objectId }
+            val pair = compareVersions(conflict.localIcs, conflict.remoteIcs!!)!!.single()
+            assertEquals(listOf("Sala 3", "Sala 2"), listOf(pair.local?.location, pair.remote?.location))
+            assertEquals(pair.local?.start, pair.remote?.start)
+            assertEquals(emptyList<String>(), pair.otherDifferences)
+            api.resolveConflict(conflict.objectId, keepLocal = true)
+            assertEquals("Sala 3", found(name)[0].location)
+        } finally {
+            found(name).firstOrNull()?.let { api.deleteEvent(it, entireSeries = true) }
+            api.logout()
+        }
+    }
+
+    @Test fun `a hidden calendar has no events`() = runBlocking {
+        connect()
+        val calendar = api.calendars().first { it.supportsVevent && !it.readOnly && it.visible }
+        val start = LocalDateTime.parse("2027-03-01T09:00")
+        try {
+            api.createEvent(eventPayload(EventDraft(null, calendar.id, name, start = start, end = start.plusHours(1)), zone))
+            api.setCalendarVisible(calendar.id, false)
+            assertTrue(found(name).isEmpty())
+            assertEquals(false, api.calendars().single { it.id == calendar.id }.visible)
+        } finally {
+            api.setCalendarVisible(calendar.id, true)
+            found(name).single().let { api.deleteEvent(it, entireSeries = true) }
             api.logout()
         }
     }

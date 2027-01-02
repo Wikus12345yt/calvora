@@ -97,7 +97,7 @@ function remoteUid(rawIcs: string): { uid: string; type: string } {
   throw new BadGatewayError('Cannot verify all existing calendar objects. Synchronize before importing.');
 }
 
-async function checkRemoteDuplicates(db: Db, client: ICaldavClient, calendar: CalendarRow,
+export async function checkRemoteDuplicates(db: Db, client: ICaldavClient, calendar: CalendarRow,
   duplicates: Set<string>) {
   const refs = await client.listObjectEtags(calendar.href);
   if (refs.length > 10_000) throw new AppError(409, 'IMPORT_COLLECTION_TOO_LARGE',

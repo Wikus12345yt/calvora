@@ -38,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -50,7 +49,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private class Question(val text: Int, val action: () -> Unit)
+private class Question(val texts: List<Int>, val action: () -> Unit)
 
 @Composable
 fun EditorScreen(editor: EditorState, state: UiState, model: AppViewModel) {
@@ -60,7 +59,7 @@ fun EditorScreen(editor: EditorState, state: UiState, model: AppViewModel) {
     fun close() {
         if (state.busy) return
         if (editor.draft == editor.initial) model.closeEditor()
-        else question = Question(R.string.discard_question, model::closeEditor)
+        else question = Question(listOf(R.string.discard_question), model::closeEditor)
     }
     BackHandler { close() }
 
@@ -76,11 +75,13 @@ fun EditorScreen(editor: EditorState, state: UiState, model: AppViewModel) {
                 TextButton(onClick = { close() }, enabled = !state.busy) { Text(stringResource(R.string.cancel)) }
                 TextButton(
                     onClick = {
-                        if (series && timesChanged(draft, state.zone)) {
-                            question = Question(R.string.move_series_question, model::saveDraft)
-                        } else model.saveDraft()
+                        val texts = listOfNotNull(
+                            R.string.move_series_question.takeIf { series && timesChanged(draft, state.zone) },
+                            R.string.repeat_question.takeIf { series && draft.repeatChanged },
+                        )
+                        if (texts.isEmpty()) model.saveDraft() else question = Question(texts, model::saveDraft)
                     },
-                    enabled = !state.busy && draft.summary.isNotBlank() && editor.draft != editor.initial &&
+                    enabled = !state.busy && draft.summary.isNotBlank() && (draft.isNew || draft != editor.initial) &&
                         (draft !is EventDraft || draft.validTimes),
                 ) { Text(stringResource(if (state.busy) R.string.saving else R.string.save)) }
             },
@@ -91,6 +92,10 @@ fun EditorScreen(editor: EditorState, state: UiState, model: AppViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ErrorText(state, model)
+            ConflictPanel(state, model, when (draft) {
+                is EventDraft -> draft.original?.objectId
+                is TodoDraft -> draft.original?.objectId
+            })
             TextInput(R.string.title, draft.summary, 500) {
                 model.edit(when (draft) {
                     is EventDraft -> draft.copy(summary = it)
@@ -99,18 +104,21 @@ fun EditorScreen(editor: EditorState, state: UiState, model: AppViewModel) {
             }
             if (draft.isNew) CalendarField(draft, state, model)
             when (draft) {
-                is EventDraft -> EventFields(draft, model)
+                is EventDraft -> EventFields(draft, state, model)
                 is TodoDraft -> TodoFields(draft, model)
+            }
+            if (draft is EventDraft && !draft.isNew) TextButton(onClick = model::duplicateEvent, enabled = !state.busy) {
+                Text(stringResource(R.string.duplicate))
             }
             if (!draft.isNew) {
                 TextButton(
                     onClick = {
                         question = Question(
-                            when {
+                            listOf(when {
                                 draft is TodoDraft -> R.string.delete_task_question
                                 series -> R.string.delete_series_question
                                 else -> R.string.delete_event_question
-                            },
+                            }),
                             model::deleteDraft,
                         )
                     },
@@ -123,7 +131,7 @@ fun EditorScreen(editor: EditorState, state: UiState, model: AppViewModel) {
     question?.let { current ->
         AlertDialog(
             onDismissRequest = { question = null },
-            text = { Text(stringResource(current.text)) },
+            text = { Text(current.texts.map { stringResource(it) }.joinToString("\n\n")) },
             confirmButton = {
                 TextButton(onClick = { question = null; current.action() }) { Text(stringResource(R.string.confirm)) }
             },
@@ -135,9 +143,12 @@ fun EditorScreen(editor: EditorState, state: UiState, model: AppViewModel) {
 }
 
 @Composable
-private fun EventFields(draft: EventDraft, model: AppViewModel) {
+private fun EventFields(draft: EventDraft, state: UiState, model: AppViewModel) {
     if (draft.original?.isRecurring == true) {
-        SwitchRow(R.string.entire_series, draft.entireSeries) { model.edit(draft.copy(entireSeries = it)) }
+        SwitchRow(R.string.entire_series, draft.entireSeries) {
+            // The rule belongs to the series, so one occurrence cannot keep an edited rule.
+            model.edit(draft.copy(entireSeries = it, repeat = eventDraft(draft.original, state.zone).repeat))
+        }
     }
     SwitchRow(R.string.all_day, draft.allDay) { model.edit(draft.withAllDay(it)) }
     Text(stringResource(R.string.starts), style = MaterialTheme.typography.labelLarge)
@@ -155,7 +166,10 @@ private fun EventFields(draft: EventDraft, model: AppViewModel) {
         }
     }
     if (!draft.validTimes) Text(stringResource(R.string.error_times), color = MaterialTheme.colorScheme.error)
-    if (draft.isNew) RepeatField(draft) { model.edit(draft.copy(repeat = it)) }
+    if (draft.canRepeat) RepeatField(draft) { model.edit(draft.copy(repeat = it)) }
+    else if (draft.repeat == null) Text(stringResource(R.string.repeat_kept,
+        draft.original?.rrule ?: stringResource(R.string.custom_dates)), style = MaterialTheme.typography.bodySmall)
+    else Text("${stringResource(R.string.repeat_label)}: ${stringResource(draft.repeat.frequency.label)}")
     ReminderField(draft.reminders) { model.edit(draft.copy(reminders = it)) }
     TextInput(R.string.location, draft.location, 1000) { model.edit(draft.copy(location = it)) }
     TextInput(R.string.description, draft.description, 20_000, lines = 3) { model.edit(draft.copy(description = it)) }
@@ -236,13 +250,11 @@ private fun DateButton(value: LocalDate?, onPick: (LocalDate) -> Unit) {
 private fun TimeButton(value: LocalTime?, onPick: (LocalTime) -> Unit) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }) {
-        Text(value?.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)) ?: stringResource(R.string.pick_time))
+        Text(value?.let { timeText(it) } ?: stringResource(R.string.pick_time))
     }
     if (!open) return
     val first = value ?: LocalTime.of(9, 0)
-    val picker = rememberTimePickerState(
-        first.hour, first.minute, android.text.format.DateFormat.is24HourFormat(LocalContext.current),
-    )
+    val picker = rememberTimePickerState(first.hour, first.minute, LocalHour24.current)
     AlertDialog(
         onDismissRequest = { open = false }, text = { TimePicker(picker) },
         confirmButton = {

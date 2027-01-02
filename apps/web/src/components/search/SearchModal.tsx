@@ -1,27 +1,31 @@
 import { t, tn } from '../../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import type { SearchResult } from '@calvora/shared';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import type { CalendarDto, SearchParams, SearchResult } from '@calvora/shared';
 import { CalendarDays, CheckSquare, Search, X } from 'lucide-react';
 import { searchCalendar } from '../../api/client';
 import { queryKeys } from '../../api/queries';
 import { formatTimeInTimezone, getTodayDateKey, type TimeFormat } from '../../lib/datetime';
 import { useDisplayPreferences } from '../../lib/preferences';
+import { parseSearchInput, type SearchFilters } from '../../lib/search';
 
 interface SearchModalProps {
   sessionId: string;
+  calendars: CalendarDto[];
   timezone: string;
   onClose: () => void;
   onSelect: (result: SearchResult) => void;
 }
 
+const fieldClass = 'mt-1 w-full min-w-0 rounded-lg border border-slate-300 px-2 py-2 text-sm disabled:opacity-60';
+
 function resultDate(result: SearchResult, timezone: string, timeFormat: TimeFormat) {
   if (result.atUtcMs === null) return '';
-  const day = getTodayDateKey(result.isAllDay ? 'UTC' : timezone, result.atUtcMs);
-  return result.isAllDay ? day : `${day} · ${formatTimeInTimezone(result.atUtcMs, timezone, timeFormat)}`;
+  const day = getTodayDateKey(result.isAllDay || result.dueIsAllDay ? 'UTC' : timezone, result.atUtcMs);
+  return result.isAllDay || result.dueIsAllDay ? day : `${day} · ${formatTimeInTimezone(result.atUtcMs, timezone, timeFormat)}`;
 }
 
-export function SearchModal({ sessionId, timezone, onClose, onSelect }: SearchModalProps) {
+export function SearchModal({ sessionId, calendars, timezone, onClose, onSelect }: SearchModalProps) {
   const { timeFormat } = useDisplayPreferences();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -29,8 +33,16 @@ export function SearchModal({ sessionId, timezone, onClose, onSelect }: SearchMo
   const [value, setValue] = useState('');
   const [debounced, setDebounced] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
-  const q = value.trim();
-  const ready = q.length >= 2 && debounced === q;
+  const [controls, setControls] = useState<SearchFilters>({});
+  const [sort, setSort] = useState<'relevance' | 'date'>('relevance');
+  const text = value.trim();
+  const { q, filters: typed, invalid } = parseSearchInput(text, calendars);
+  // An operator in the text wins over the matching field, which then shows it read-only.
+  const filters = { ...controls, ...typed };
+  const filterCount = Object.values(filters).filter(Boolean).length;
+  const searchable = !invalid.length && (q.length >= 2 || (!q && filterCount > 0));
+  const ready = searchable && debounced === text;
+  const setFilter = (patch: SearchFilters) => { setControls(current => ({ ...current, ...patch })); setActiveId(null); };
 
   useEffect(() => {
     const modal = dialog.current!;
@@ -40,25 +52,31 @@ export function SearchModal({ sessionId, timezone, onClose, onSelect }: SearchMo
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(q), 200);
+    const timer = window.setTimeout(() => setDebounced(text), 200);
     return () => window.clearTimeout(timer);
-  }, [q]);
+  }, [text]);
 
-  const query = useQuery({
-    queryKey: [...queryKeys.search(sessionId), q],
-    queryFn: ({ signal }) => searchCalendar(q, signal),
+  const params: SearchParams = { q, ...filters, sort };
+  const query = useInfiniteQuery({
+    queryKey: [...queryKeys.search(sessionId), params],
+    queryFn: ({ pageParam, signal }) => searchCalendar({ ...params, offset: pageParam }, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => last.hasMore
+      ? pages.reduce((count, page) => count + page.results.length, 0) : undefined,
     enabled: ready,
     gcTime: 0,
     retry: false,
   });
-  const results = ready ? query.data?.results ?? [] : [];
+  // A sync between two pages can shift an item onto both.
+  const results = ready ? [...new Map(query.data?.pages.flatMap(page => page.results)
+    .map(result => [`${result.componentType}:${result.id}`, result])).values()] : [];
   // Sync can reorder or remove matches while the dialog is open.
   const active = Math.max(0, results.findIndex(result => result.id === activeId));
   const selected = results[active];
 
   useEffect(() => {
     activeOption.current?.scrollIntoView({ block: 'nearest' });
-  }, [active, query.data]);
+  }, [active, query.data?.pages[0]]); // Loading more must not scroll back to the active option.
 
   return (
     <dialog ref={dialog} aria-label={t('Search events and tasks')} onCancel={onClose}
@@ -89,19 +107,73 @@ export function SearchModal({ sessionId, timezone, onClose, onSelect }: SearchMo
             <X className='h-5 w-5' />
           </button>
         </div>
+        <details className='border-b border-slate-200 px-4 py-2 text-xs text-slate-600'>
+          <summary className='cursor-pointer py-1 font-medium'>
+            {t('Filters and sorting')}{filterCount > 0 && ` (${filterCount})`}
+          </summary>
+          <div className='grid grid-cols-2 gap-2 py-2'>
+            <label>{t('Type')}
+              <select value={filters.type ?? ''} disabled={!!typed.type} className={fieldClass}
+                onChange={e => setFilter({ type: (e.target.value || undefined) as SearchFilters['type'] })}>
+                <option value=''>{t('All')}</option>
+                <option value='event'>{t('Events')}</option>
+                <option value='task'>{t('Tasks')}</option>
+              </select>
+            </label>
+            <label>{t('Task status')}
+              <select value={filters.status ?? ''} disabled={!!typed.status} className={fieldClass}
+                onChange={e => setFilter({ status: (e.target.value || undefined) as SearchFilters['status'] })}>
+                <option value=''>{t('All')}</option>
+                <option value='open'>{t('Open')}</option>
+                <option value='overdue'>{t('Overdue')}</option>
+                <option value='completed'>{t('Completed')}</option>
+              </select>
+            </label>
+            <label>{t('Calendar')}
+              <select value={filters.calendarIds ?? ''} disabled={!!typed.calendarIds} className={fieldClass}
+                onChange={e => setFilter({ calendarIds: e.target.value || undefined })}>
+                <option value=''>{t('All')}</option>
+                {/* calendar: can match several calendars, which no single option describes. */}
+                {typed.calendarIds?.includes(',') && <option value={typed.calendarIds}>
+                  {calendars.filter(c => typed.calendarIds!.split(',').includes(c.id)).map(c => c.displayName).join(', ')}
+                </option>}
+                {calendars.map(c => <option key={c.id} value={c.id}>{c.displayName}</option>)}
+              </select>
+            </label>
+            <label>{t('Sort by')}
+              <select value={sort} className={fieldClass}
+                onChange={e => { setSort(e.target.value as typeof sort); setActiveId(null); }}>
+                <option value='relevance'>{t('Relevance')}</option>
+                <option value='date'>{t('Date')}</option>
+              </select>
+            </label>
+            <label>{t('From date')}
+              <input type='date' value={filters.from ?? ''} disabled={!!typed.from} className={fieldClass}
+                onChange={e => setFilter({ from: e.target.value || undefined })} />
+            </label>
+            <label>{t('To date')}
+              <input type='date' value={filters.to ?? ''} className={fieldClass}
+                onChange={e => setFilter({ to: e.target.value || undefined })} />
+            </label>
+          </div>
+          <p>{t('You can also type:')} <code className='break-words'>calendar:"…" after:2027-01-31 type:task status:overdue</code></p>
+        </details>
         <div role='status' className='px-4 py-2 text-xs text-slate-600'>
-          {q.length < 2 ? t('Type at least two characters.')
+          {invalid.length ? t('Check this filter: {filter}', { filter: invalid.join(' ') })
+            : !searchable ? t('Type at least two characters.')
             : !ready || query.isPending ? t('Searching…')
             : query.isError ? t('Search failed. Please try again.')
             : !results.length ? t('No matching events or tasks.')
-            : query.data.hasMore ? t('Showing 30 results. Refine your search for more.')
+            : query.hasNextPage ? t('Showing {count} results. More are available.', { count: results.length })
             : tn('results', results.length)}
         </div>
         <ul role='listbox' aria-label={t('Search results')} id='search-results' className='min-h-0 overflow-y-auto px-2 pb-2'>
           {results.map((result, index) => {
             const event = result.componentType === 'VEVENT';
             const Icon = event ? CalendarDays : CheckSquare;
-            const date = resultDate(result, timezone, timeFormat);
+            const at = resultDate(result, timezone, timeFormat);
+            // A series or a long event can start before the searched range it reaches into.
+            const date = at && filters.from && at < filters.from ? t('Starts {date}', { date: at }) : at;
             return (
               <li key={`${result.componentType}:${result.id}`} id={`search-result-${index}`}
                 role='option' aria-selected={active === index} ref={active === index ? activeOption : undefined}
@@ -119,6 +191,13 @@ export function SearchModal({ sessionId, timezone, onClose, onSelect }: SearchMo
             );
           })}
         </ul>
+        {results.length > 0 && query.hasNextPage && (
+          <button type='button' aria-disabled={query.isFetchingNextPage}
+            onClick={() => { if (!query.isFetchingNextPage) void query.fetchNextPage(); }}
+            className='mx-4 mb-3 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-slate-50'>
+            {query.isFetchingNextPage ? t('Searching…') : t('Load more')}
+          </button>
+        )}
         <div className='hidden border-t border-slate-200 px-4 py-2 text-xs text-slate-500 sm:block'>
           {t('↑ ↓ Navigate · Enter Open · Esc Close')}
         </div>

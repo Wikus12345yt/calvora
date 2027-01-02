@@ -1,10 +1,12 @@
 import ICAL from 'ical.js';
-import type { EventOccurrenceDto, SyncStatus } from '@calvora/shared';
+import { RECURRENCE_PREVIEW_COUNT, type EventOccurrenceDto, type SyncStatus } from '@calvora/shared';
+import { ValidationError } from '../services/errors.js';
 import { readReminders } from './alarms.js';
 import {
   extractPropTimezone,
   formatRecurrenceKey,
   formatUtcMsInTimezone,
+  getWallClockInTimezone,
   icalTimeToUtcMs,
 } from './timezones.js';
 
@@ -18,9 +20,48 @@ export interface ExpandEventsParams {
   rangeEndUtcMs: number;
   targetTimezone: string;
   calendarTimezone?: string;
+  /** Stop after this many occurrences. */
+  limit?: number;
 }
 
 const MAX_RECURRENCE_ITERATIONS = 5000;
+const MAX_RULE_CHECKS = 10_000;
+
+/**
+ * Without a VTIMEZONE, ical.js compares local start times with a UTC UNTIL as if both were UTC.
+ * Expressing UNTIL in the series timezone keeps the last day correct. The component is not saved.
+ */
+function alignUntil(rule: ICAL.Recur, start: ICAL.Time, timezone: string): void {
+  const until = rule.until;
+  if (!until || until.isDate || start.isDate || until.zone !== ICAL.Timezone.utcTimezone ||
+      start.zone !== ICAL.Timezone.localTimezone) return;
+  const ms = Date.UTC(until.year, until.month - 1, until.day, until.hour, until.minute, until.second);
+  rule.until = ICAL.Time.fromData({ ...getWallClockInTimezone(ms, timezone), isDate: false });
+}
+
+/**
+ * ical.js searches forever for a date that cannot exist (FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30),
+ * so such a rule must be refused before it is saved or expanded.
+ */
+export function assertUsableRule(rule: ICAL.Recur, dtstart: ICAL.Time, timezone: string): void {
+  let usable = false;
+  try {
+    const aligned = rule.clone();
+    alignUntil(aligned, dtstart, timezone);
+    const iterator = aligned.iterator(dtstart) as ICAL.RecurIterator & { check_contracting_rules(): boolean };
+    const check = iterator.check_contracting_rules.bind(iterator);
+    let checks = 0;
+    iterator.check_contracting_rules = () => {
+      if (++checks > MAX_RULE_CHECKS) throw new Error('No occurrences found');
+      return check();
+    };
+    usable = Boolean(iterator.next());
+    for (let i = 0; i < RECURRENCE_PREVIEW_COUNT && iterator.next(); i += 1);
+  } catch {
+    usable = false;
+  }
+  if (!usable) throw new ValidationError('This recurrence rule is invalid or never occurs.');
+}
 
 function getStringProp(comp: ICAL.Component, name: string): string | null {
   const val = comp.getFirstPropertyValue(name);
@@ -90,6 +131,7 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
     rangeEndUtcMs,
     targetTimezone,
     calendarTimezone = 'UTC',
+    limit = Infinity,
   } = params;
 
   const jcal = ICAL.parse(rawIcs);
@@ -114,6 +156,7 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
   const rruleProp = master.getFirstProperty('rrule');
   const rruleVal = rruleProp?.getFirstValue();
   const rruleString = rruleVal instanceof ICAL.Recur ? rruleVal.toString() : null;
+  if (rruleVal instanceof ICAL.Recur) alignUntil(rruleVal, masterStartVal, masterTz);
   const hasRdate = master.getAllProperties('rdate').length > 0;
   const isRecurring = Boolean(rruleString) || hasRdate || overrides.length > 0;
 
@@ -128,6 +171,19 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
       overrideMap.set(key, ov);
     }
   }
+
+  const series = isRecurring ? {
+    startUtcMs: masterStartUtcMs,
+    endUtcMs: masterStartUtcMs + masterDurationMs,
+    isAllDay: masterStartVal.isDate,
+    timezone: extractPropTimezone(masterDtstartProp),
+  } : undefined;
+  const masterText = {
+    summary: getStringProp(master, 'summary') ?? '',
+    description: getStringProp(master, 'description'),
+    location: getStringProp(master, 'location'),
+    reminderMinutes: readReminders(master).reminderMinutes,
+  };
 
   const occurrences: EventOccurrenceDto[] = [];
   const emittedOverrideKeys = new Set<string>();
@@ -164,8 +220,18 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
       linkedTodoUid:
         getStringProp(comp, 'x-calvora-todo-uid') ?? getStringProp(master, 'x-calvora-todo-uid'),
       ...readReminders(comp),
+      ...(series && { series: comp === master ? series : { ...series, ...masterText } }),
     };
   };
+
+  // A rule stored by another client may never occur. Show its first date instead of searching forever.
+  if (rruleVal instanceof ICAL.Recur) {
+    try {
+      assertUsableRule(rruleVal, masterStartVal, masterTz);
+    } catch {
+      master.removeProperty('rrule');
+    }
+  }
 
   if (!rruleString && !hasRdate) {
     const endUtcMs = masterStartUtcMs + masterDurationMs;
@@ -193,7 +259,7 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
   let nextTime: ICAL.Time | null | undefined;
   let guard = 0;
 
-  while (guard < MAX_RECURRENCE_ITERATIONS && (nextTime = expand.next()) != null) {
+  while (occurrences.length < limit && guard < MAX_RECURRENCE_ITERATIONS && (nextTime = expand.next()) != null) {
     guard += 1;
     const occStartUtcMs = icalTimeToUtcMs(nextTime, masterTz, calendarTimezone);
 
@@ -259,5 +325,5 @@ export function expandCalendarObjectEvents(params: ExpandEventsParams): EventOcc
   }
 
   occurrences.sort((a, b) => a.startUtcMs - b.startUtcMs);
-  return occurrences;
+  return occurrences.slice(0, limit);
 }

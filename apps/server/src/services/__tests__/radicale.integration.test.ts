@@ -154,4 +154,42 @@ describe('Hono + SQLite + live Radicale', () => {
     expect((await sync()).deletedObjects).toBe(1);
     expect(await readCache()).toBeUndefined();
   });
+
+  it('keeps both versions of a series, recreates a deleted item and accepts a deletion', async () => {
+    const calendarId = await connect();
+    const response = await api('events', 'POST', {
+      calendarId, summary: 'Original', start: '2026-07-01T10:00:00Z', end: '2026-07-01T11:00:00Z', rrule: 'FREQ=DAILY;COUNT=3',
+    });
+    expect(response.status).toBe(201);
+    const { event: { uid, objectId, etag } } = z.object({
+      event: z.object({ uid: z.string(), objectId: z.string(), etag: z.string() }),
+    }).parse(await response.json());
+    created.add(uid);
+    const resolve = (resolution: string) => api(`conflicts/${objectId}/resolve`, 'POST', { resolution });
+    const conflicts = async () => (await (await api('conflicts')).json() as { conflicts: unknown[] }).conflicts;
+    const file = await dav(uid);
+    const original = await file.text();
+    expect((await dav(uid, 'PUT', original.replace('SUMMARY:Original', 'SUMMARY:Remote'), file.headers.get('etag')!)).ok).toBe(true);
+    expect((await api(`events/${uid}`, 'PATCH', { calendarId, etag, summary: 'Draft' })).status).toBe(409);
+    expect(await conflicts()).toMatchObject([{ remoteState: 'present', differences: ['summary'], hiddenDifferences: false }]);
+    const both = await resolve('keep_both');
+    expect(both.status).toBe(200);
+    const { copy } = z.object({ copy: z.object({ uid: z.string() }) }).parse(await both.json());
+    created.add(copy.uid);
+    expect(await (await dav(uid)).text()).toContain('SUMMARY:Remote');
+    expect(await (await dav(copy.uid)).text()).toContain('SUMMARY:Draft');
+
+    for (const resolution of ['keep_local', 'keep_remote']) {
+      const query = 'events?start=2026-07-01T00:00:00Z&end=2026-07-02T00:00:00Z';
+      const { occurrences } = await (await api(query)).json() as { occurrences: Array<{ uid: string; etag: string }> };
+      const known = occurrences.find(item => item.uid === uid)!.etag;
+      expect((await dav(uid, 'DELETE')).ok).toBe(true);
+      expect((await api(`events/${uid}`, 'PATCH', { calendarId, etag: known, summary: 'Again' })).status).toBe(409);
+      expect(await conflicts()).toMatchObject([{ remoteState: 'deleted', remoteIcs: null }]);
+      expect((await resolve(resolution)).status).toBe(200);
+      expect((await dav(uid)).status).toBe(resolution === 'keep_local' ? 200 : 404);
+      expect(await conflicts()).toEqual([]);
+    }
+    created.delete(uid);
+  });
 });

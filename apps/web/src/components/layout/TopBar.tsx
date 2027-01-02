@@ -105,8 +105,8 @@ export function TopBar({
         <h1 aria-live='polite' className='text-sm sm:text-base font-semibold leading-tight tracking-tight text-slate-900'>{rangeLabel}</h1>
       </div>
 
-      <div className='col-span-2 md:col-span-1 flex items-center justify-between gap-2 min-w-0 md:justify-end'>
-        <div role='group' aria-label={t('Calendar view')} className='inline-flex shrink-0 rounded-lg bg-slate-100 p-1'>
+      <div className='col-span-2 md:col-span-1 flex items-center justify-between gap-2 min-w-0 md:justify-end max-sm:flex-col'>
+        <div role='group' aria-label={t('Calendar view')} className='inline-flex shrink-0 max-sm:w-full max-sm:justify-between rounded-lg bg-slate-100 p-1'>
           {VIEWS.map((item) => (
             <button key={item.id} type='button' onClick={() => onChangeView(item.id)}
               aria-pressed={view === item.id} title={`${t(`${item.label} view`)} (${item.shortcut})`}
@@ -116,8 +116,8 @@ export function TopBar({
             </button>
           ))}
         </div>
-        <select aria-label={t('Timezone')} value={timezone} onChange={(e) => onChangeTimezone(e.target.value)}
-          className='h-9 min-w-0 max-w-[165px] rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700'>
+        <select aria-label={t('Timezone')} title={timezone} value={timezone} onChange={(e) => onChangeTimezone(e.target.value)}
+          className='h-9 min-w-0 w-full sm:max-w-[165px] lg:max-w-[230px] rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700'>
           {getTimezoneOptions(timezone).map((tz) => <option key={tz} value={tz}>{tz}</option>)}
         </select>
       </div>
