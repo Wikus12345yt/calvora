@@ -89,7 +89,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
   -t calvora:local --output type=oci,dest=calvora.oci.tar .
 ```
 
-The build runs on the builder's architecture. Cross-building requires the `better-sqlite3` prebuilt binding for the target; if it is unavailable, build natively on that platform instead. The AMD64 image was tested natively. The ARM64 application, SQLite and Baïkal checks ran under QEMU, not on physical ARM hardware.
+The build runs on the builder's architecture. Cross-building requires the `better-sqlite3` prebuilt binding for the target; if it is unavailable, build natively on that platform instead. Both AMD64 and ARM64 (`linux/arm64`, tested natively on Raspberry Pi 5) images were verified as non-root containers with a read-only root filesystem against Radicale and Baïkal, including restarts, SQLite integrity and upgrades from v0.2.0.
 
 ### CalDAV compatibility
 
@@ -184,15 +184,15 @@ Baïkal is available only within the Compose network at `http://baikal/dav.php/`
 
 ## Android app (development preview)
 
-`apps/android` contains a native Kotlin and Jetpack Compose client. It is not a WebView, and it needs a running Calvora server that is reachable over HTTPS. It requires Android 8.0 or later.
+`apps/android` contains a native Kotlin and Jetpack Compose client (`0.1.0-dev.5`). It is not a WebView, and it needs a running Calvora server that is reachable over HTTPS. It requires Android 8.0 or later.
 
-Browse the 60-day agenda or select a date in Month to see its events and create one on that day. You can edit events and tasks, set CalDAV reminders, and compare conflicting versions before keeping either one. Turn on **Alerts** to sync in the background about every 30 minutes and receive local reminders for visible calendars. Alerts are off by default, contain no event details and can arrive late or be skipped when Android saves power. For new events, choose daily, weekly, every two weeks, monthly or yearly recurrence. Preview the first dates and select a total occurrence count or no end. Use the web app for weekday, position or end-date rules. Hourly day and week views, search, calendar visibility, event duplication and display preferences are also available. There is no offline mode and no published APK yet. Automated tests cover the client and its screens, but the app has not been tested on a physical device.
+Browse the 60-day agenda or select a date in Month to see its events and create one on that day. You can edit events and tasks, set CalDAV reminders, and compare conflicting versions side by side before keeping either one. Turn on **Alerts** to sync in the background about every 30 minutes and receive local reminders for visible calendars. Alerts are off by default, contain no event details and can arrive late or be skipped when Android saves power. For new events or edits of simple series, choose daily, weekly, every two weeks, monthly or yearly recurrence, preview the first dates and select a total occurrence count or no end; unsupported rules stay read-only and preserved. Use the web app for weekday, position or end-date rules. Hourly day and week views, search, calendar visibility, event duplication, default calendars and display preferences are also available. There is no offline mode and no published APK yet. Automated tests cover the client and its screens, but the app has not been tested on a physical device.
 
 To build a debug APK, install JDK 21 and the Android SDK, set `ANDROID_HOME`, then run:
 
 ```bash
 cd apps/android
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -229,22 +229,22 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 - **Duplicate and error handling:** Existing UIDs in the destination are skipped, not updated. Calvora checks the server again before creating new resources. If a write fails or cannot be confirmed, the import stops and earlier successful writes are kept. Sync and check the destination before retrying. An import is not an atomic restore.
 - **iCalendar downloads:** Select the download icon next to a calendar to export its saved events and tasks, including completed tasks. In an existing event's editor, use the download icon to export the saved event or its **entire recurring series**. Unsaved form edits are neither included nor discarded. Read-only calendars can also be exported.
 - **Export limits:** Downloads use the authenticated account's local SQLite cache and do not request data from CalDAV. Sync first for the newest changes. A full export requires a non-empty calendar, no unresolved or pending changes, and no active or failed account sync. Conflicting definitions of a timezone prevent a combined download rather than silently changing event times. Exports are limited to 10,000 saved resources and 16 MiB of source data. Downloaded `.ics` files are unencrypted and may include private notes and attendee details; protect them accordingly. They are not a replacement for server backups.
-- **Calendar management:** Open **Calendars** on mobile or use the desktop sidebar. Select **+** to create a calendar for events and tasks, or the pencil next to a writable calendar to rename it. Enter a single-line name (up to 120 characters) and confirm. Names are saved on your CalDAV server; colors and visibility remain local to Calvora. Renaming does not move the collection or rewrite its events. The server must allow `MKCALENDAR` and `PROPPATCH`, respectively. Failed writes leave the draft available for correction. Calendar deletion is not supported.
-- **Reminders:** Add or remove event reminders in the event editor, for one occurrence or a whole series. Alarms that Calvora cannot edit, such as email, audio and repeating alarms, stay unchanged. Browser notifications are off by default. They cover visible calendars, need HTTPS (or localhost) and work only while Calvora is open.
-- **Language and display:** Choose English or Polish, the first day of the week and 12-hour or 24-hour time in **Calendars**. These settings are saved in the current browser. The first visit follows the browser language. A few detailed server errors remain in English, and date and time inputs follow the browser language.
-- **Install as an app:** Supported browsers can install Calvora with its own icon and window. Installation needs HTTPS (or localhost). There is no offline mode.
-- **Instant search:** Press `/`, `Ctrl+K` or `Cmd+K`, or use the search button. Search cached event titles, descriptions and locations, plus task titles and descriptions, including completed tasks. Enter 2–120 characters. Results are scoped to your account, exclude events from hidden calendars, and show up to 30 matches. Use `↑` / `↓`, `Enter` and `Esc` to navigate, open or close results. Results refresh after sync without clearing the search field. Recurring series are searched through their stored master and overrides, not every generated occurrence.
-- **Responsive layout:** Calendar settings and tasks are docked on wide screens and open as drawers on smaller screens. Use the task's **Time-block** button when the task drawer is open.
+- **Calendar management:** Open **Calendars** on mobile or use the desktop sidebar. Select **+** to create a calendar for events and tasks, or the pencil next to a writable calendar to rename it. Enter a single-line name (up to 120 characters) and confirm. Names are saved on your CalDAV server; colors, visibility, custom ordering, sidebar groups, show-only filtering and separate event/task defaults remain local to Calvora per account in the current browser. Read-only calendars and event/task component support are labelled. Renaming does not move the collection or rewrite its events. The server must allow `MKCALENDAR` and `PROPPATCH`, respectively. Failed writes leave the draft available for correction. Calendar deletion is not supported.
+- **Reminders:** Add or remove display reminders on events (for one occurrence or a whole series) and on tasks with a due date, and configure default reminders for new items. Alarms that Calvora cannot edit, such as email, audio and repeating alarms, stay unchanged. Browser notifications are off by default, cover visible calendars, support 5/10/30-minute snooze and a recent reminder history, need HTTPS (or localhost) and work only while Calvora is open.
+- **Language and display:** Choose English or Polish, the first day of the week and 12-hour or 24-hour time in **Calendars**. These settings are saved in the current browser. The first visit follows the browser language. Most server errors are translated; a few detailed ones remain in English, and date and time inputs follow the browser language.
+- **Install as an app:** Supported browsers can install Calvora with its own icon and window, with in-app installation guidance where supported. Installation needs HTTPS (or localhost). There is no offline mode.
+- **Instant search:** Press `/`, `Ctrl+K` or `Cmd+K`, or use the search button. Search cached event titles, descriptions and locations, plus task titles and descriptions, including completed tasks. Enter 2–120 characters or choose filters by calendar, type (`event` / `task`), status (`open` / `completed` / `overdue`) and date range, or type inline operators (`calendar:`, `after:`, `type:`, `status:`). Sort by relevance or date and load additional pages beyond 30 matches. Results are scoped to your account and exclude events from hidden calendars. Use `↑` / `↓`, `Enter` and `Esc` to navigate, open or close results. Results refresh after sync without clearing the search field. Recurring results open the next occurrence (or the next one in the chosen date range).
+- **Responsive layout:** Calendar settings and tasks are docked on wide screens and open as drawers on smaller screens. Swipe between periods on touch screens. Use the task's **Time-block** button when the task drawer is open.
 - **Light and dark modes:** Calvora follows the device theme initially. Use the sun or moon button to switch and save your preference in this browser.
 - **Week (default), Day, and Month views** with a selectable IANA time zone.
-- **Agenda and phone layout:** Agenda lists 14 days of events and due tasks by day. Overdue tasks are at the top. On phones, calendars, search, tasks and new events are in a bottom bar.
-- **Productivity tools:** Recurrence editor with a date preview, event duplication and moves between calendars, task priority, categories and progress, search filters and operators, calendar groups, order and defaults. Undo deletions, edit this and following occurrences, copy and paste events, set task reminders, snooze, and swipe between periods. See the [v0.4 checklist](docs/TODO_V0_4.md).
+- **Agenda and phone layout:** Agenda lists 14 days of events and due tasks by day, moves by a week, puts overdue tasks at the top, and supports quick completion and scheduling without dragging. On phones, calendars, search, tasks and new events are in a bottom bar.
+- **Event productivity & undo:** Build recurrence rules (intervals, weekdays, positions such as last Friday or first working day, count or end date, five-date preview), duplicate events or series, move events between calendars (refused for meetings with participants), copy and paste events, and undo deleted tasks, events or occurrences for a short window without overwriting newer server edits. See the [v0.4 checklist](docs/TODO_V0_4.md).
 - **Optimistic mutations:** Create, edit, and delete events (including `RRULE`, `EXDATE`, and `RECURRENCE-ID` exceptions) with immediate UI feedback and rollback on error.
 - **Move and resize:** In Day or Week, drag a synced timed event to another slot, or drag its bottom edge to change its end time. The preview snaps to 15 minutes. Press `Esc` to cancel. In Month view, drag a timed or all-day event to another day; its local start time and duration stay the same. Dragging a repeating event changes only that occurrence. Use the event editor to change a whole series.
-- **Task deadlines:** Edit a task to set its due date and, optionally, a due time. Leave the time empty for an all-day deadline, which stays on the same date in every timezone.
-- **Editing a series:** Changes apply to the selected occurrence unless you choose **Entire series**. Moving the entire series also moves its edited and deleted occurrences. Occurrences you rescheduled separately keep their own time.
+- **Tasks & deadlines:** Filter overdue tasks, sort tasks, and edit priority, categories, completion percentage, due date and optional due time. Leave the time empty for an all-day deadline, which stays on the same date in every timezone.
+- **Editing a series:** Changes apply to the selected occurrence unless you choose **This and following** or **Entire series**. Series that cannot be split safely are refused with an explanation. Moving the entire series also moves its edited and deleted occurrences; occurrences you rescheduled separately keep their own time. Destructive series actions show example dates before confirming.
 - **`VTODO` time-blocking:** Drop an open task onto the time grid to create a linked event for its estimated duration. The task stays open. You can also use the **Time-block** button. At least one writable event calendar must be visible.
-- **Keyboard shortcuts:** `N` (new event), `T` (today), `D` / `W` / `M` (Day / Week / Month), `A` (Agenda), `J` / `K` (next / previous period).
+- **Keyboard shortcuts:** `N` (new event), `T` (today), `D` / `W` / `M` / `A` (Day / Week / Month / Agenda), `J` / `K` (next / previous period), `/` / `Ctrl+K` / `Cmd+K` (search), and `Ctrl+C` / `Ctrl+V` (`Cmd+C` / `Cmd+V`, copy / paste event).
 
 ---
 
@@ -258,7 +258,8 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 | **CalDAV & iCalendar** | Typed HTTP/XML CalDAV client + `ical.js` |
 | **Validation** | Zod schemas shared across frontend and backend |
 | **Frontend** | React, Vite, TypeScript (strict), Tailwind CSS, TanStack Query |
-| **Testing** | Vitest (backend & frontend unit tests + live Radicale and Baïkal integration suites) + Playwright (Chromium E2E) |
+| **Android (preview)** | Kotlin, Jetpack Compose, WorkManager, OkHttp (`apps/android`) |
+| **Testing** | Vitest (backend & frontend unit tests + live Radicale and Baïkal integration suites), Playwright (Chromium E2E), JUnit + Robolectric (Android) |
 | **Development** | Docker Compose (`docker-compose.dev.yml`) with Node.js 22 and Radicale |
 | **Deployment** | Multi-stage Docker build, non-root Node.js 22 runtime and SQLite volume |
 
@@ -319,7 +320,8 @@ calvora/
 │   └── radicale/                # Pre-configured Radicale server for local dev & tests
 ├── docs/
 │   ├── TODO_V0_2.md             # Completed v0.2.0 release checklist
-│   ├── TODO_V0_3.md             # Current development checklist and calendar API
+│   ├── TODO_V0_3.md             # Completed v0.3.0 checklist and calendar/ICS API (shipped in v0.4.0)
+│   ├── TODO_V0_4.md             # v0.4.0 release checklist, API additions and verification gates
 │   ├── screenshots/             # Desktop and mobile UI previews (light & dark themes)
 │   └── ARCHITECTURE_PHASE_1.md  # Phase 1 architecture, DB schema, and API contract
 ├── Dockerfile                   # Build React and the Hono API, package runtime dependencies

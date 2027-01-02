@@ -35,6 +35,13 @@ docker compose -f docker-compose.dev.yml exec -T server pnpm --filter @calvora/w
 docker compose -f docker-compose.dev.yml exec -T server pnpm test:e2e
 ```
 
+For the Android preview client (`apps/android`, requires JDK 21 and Android SDK with `ANDROID_HOME` set):
+
+```sh
+cd apps/android
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
 ## Guidelines
 
 - Keep the architecture one-way: `CalDAV Client -> Sync & Cache Service -> REST API -> UI`.

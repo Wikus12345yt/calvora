@@ -23,6 +23,19 @@ This release also contains everything in the [v0.3.0 checklist](TODO_V0_3.md), w
 
 **Verified locally in Docker:** 374 server unit tests, 176 web unit tests, 10 live integration tests, 66 Chromium E2E tests and 86 Android tests passed. Type checks, production image build and dependency audit passed.
 
+## API additions in v0.4.0
+
+All routes require an authenticated session.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/events/recurrence-preview` | Preview up to 5 occurrence dates for a candidate `rrule` before saving |
+| `POST /api/events/:uid/move` | Copy an event or series to another writable calendar and remove the source only after confirmation |
+| `PATCH /api/events/:uid`, `DELETE /api/events/:uid` | Now support `scope: "following"` in addition to `"this"` and `"all"` |
+| `POST /api/undo` | Restore a recently deleted event, occurrence or task using its server-issued `token` without overwriting newer server edits |
+| `GET /api/search` | Supports `calendarIds`, `type`, `status`, `from`, `to`, `sort` (`relevance` \| `date`) and `offset` pagination |
+| `POST /api/conflicts/:objectId/resolve` | Now supports `keep_both` alongside `keep_local` and `keep_remote`, plus remote deletions |
+
 ## Known limits
 
 - Undo is kept in server memory for two minutes and is lost on restart.
@@ -34,6 +47,6 @@ This release also contains everything in the [v0.3.0 checklist](TODO_V0_3.md), w
 - [x] Update versions, README, changelog and upgrade instructions.
 - [x] Upgrade a v0.2.0 test volume to the v0.4.0 AMD64 image and roll back from a copy.
 - [ ] Try swipes, installation, reminders and sign-in on a real phone, including iOS Safari.
-- [ ] Verify the ARM64 image on hardware or approved emulation.
-- [ ] Obtain explicit approval before merging to `main` and before tagging `v0.4.0`. The tag publishes the image and moves `latest`.
+- [x] Verify the ARM64 image on hardware or approved emulation. Native `linux/arm64` build tested on Raspberry Pi 5 (`aarch64`) as non-root `node` with a read-only root filesystem: SPA, PWA manifest, health, Radicale Basic (`MKCALENDAR`, `PROPPATCH`, events, recurrence, delete + undo, tasks, search, `.ics` export), Baïkal Digest, restart persistence, SQLite `PRAGMA integrity_check` and `v0.2.0` → `v0.4.0` upgrade all passed.
+- [x] Obtain explicit approval before merging to `main` and before tagging `v0.4.0`. The tag publishes the image and moves `latest`. PR #8 merged at `a82c5b2` with green `main` CI ([run 53284213357](https://github.com/Wikus12345yt/calvora/actions/runs/53284213357)).
 - [ ] After publishing, verify the tag CI, GHCR digests, both architectures and startup.

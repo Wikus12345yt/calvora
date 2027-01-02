@@ -55,9 +55,9 @@ This is the public, version-controlled backlog for Android, the web app and the 
 - [ ] Verify PL/EN layouts, real phone PWA installation and mobile browser behavior.
 - [x] Repeat upgrade on a disposable copy with the same application secret. Verify conflicts, exceptions, first sync, SQLite integrity and rollback from backup. Never modify production volumes during testing.
 - [x] Verify the AMD64 image on Linux hardware: health, non-root execution, manifest, sign-in, sync, writes and restart against Radicale and Baïkal.
-- [ ] Verify the ARM64 image on hardware or approved emulation. Check health, non-root execution, manifest, sign-in, sync, writes and restart against Radicale and Baïkal.
-- [ ] Run type checks, builds, unit tests, live integrations, Chromium E2E, Android checks and production dependency audit on the final revision. Review the diff, CI and untested cases.
-- [ ] Obtain explicit release approval before merging to main, tagging or moving latest. Update versions, README, changelog, upgrade instructions and checklist. Recheck CI after merge.
+- [x] Verify the ARM64 image on hardware or approved emulation. Check health, non-root execution, manifest, sign-in, sync, writes and restart against Radicale and Baïkal. Verified natively on Raspberry Pi 5 (`aarch64`), including SQLite integrity and `v0.2.0` → `v0.4.0` upgrade.
+- [x] Run type checks, builds, unit tests, live integrations, Chromium E2E, Android checks and production dependency audit on the final revision. Review the diff, CI and untested cases.
+- [x] Obtain explicit release approval before merging to main, tagging or moving latest. Update versions, README, changelog, upgrade instructions and checklist. Recheck CI after merge.
 - [ ] Publish GitHub release notes and verify tag CI, public GHCR 0.4.0 and latest digests, both architectures and startup. Record results and remove only disposable QA resources.
 
 ## v0.4.0 — everyday productivity
