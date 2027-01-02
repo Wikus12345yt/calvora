@@ -2,9 +2,9 @@
 
 This is the public, version-controlled backlog for Android, the web app and the server. Checked items are implemented or verified on the development branch, not necessarily released. Future milestones are proposals, not delivery dates. Update the relevant checkboxes and verification notes with each change. Keep credentials, private deployment details and raw test logs out of this file.
 
-**Current baseline:** [v0.2.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.2.0) is stable. [v0.4.0](docs/TODO_V0_4.md) is prepared for release and includes v0.3.0. Android preview versions are independent of server versions. See the [changelog](CHANGELOG.md) for shipped features.
+**Current baseline:** [v0.4.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.4.0) is released (includes everything planned for v0.3.0; see [v0.4.0 checklist](docs/TODO_V0_4.md)). Android preview versions (`0.1.0-dev.5`) are independent of server versions. See the [changelog](CHANGELOG.md) for shipped features.
 
-**Next:** test Android dev.5 on a phone, including reminder delivery, reboot and battery saving, verify the ARM64 image and complete the [v0.4.0 release gates](docs/TODO_V0_4.md). Keep Calvora lightweight, self-hosted and free of tracking. Preserve third-party iCalendar fields and use conditional writes.
+**Next:** complete physical phone testing for Android dev.5 (including reminder delivery, reboot and battery saving) and mobile web / iOS Safari PWA, then start [v0.5.0](#v050--reliability-privacy-and-self-hosting). Keep Calvora lightweight, self-hosted and free of tracking. Preserve third-party iCalendar fields and use conditional writes.
 
 ## Native Android — Kotlin and Jetpack Compose
 
@@ -58,7 +58,7 @@ This is the public, version-controlled backlog for Android, the web app and the 
 - [x] Verify the ARM64 image on hardware or approved emulation. Check health, non-root execution, manifest, sign-in, sync, writes and restart against Radicale and Baïkal. Verified natively on Raspberry Pi 5 (`aarch64`), including SQLite integrity and `v0.2.0` → `v0.4.0` upgrade.
 - [x] Run type checks, builds, unit tests, live integrations, Chromium E2E, Android checks and production dependency audit on the final revision. Review the diff, CI and untested cases.
 - [x] Obtain explicit release approval before merging to main, tagging or moving latest. Update versions, README, changelog, upgrade instructions and checklist. Recheck CI after merge.
-- [ ] Publish GitHub release notes and verify tag CI, public GHCR 0.4.0 and latest digests, both architectures and startup. Record results and remove only disposable QA resources.
+- [x] Publish GitHub release notes and verify tag CI, public GHCR 0.4.0 and latest digests, both architectures and startup. Record results and remove only disposable QA resources. Published [v0.4.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.4.0) from `d53b40c` ([tag CI 53286305363](https://github.com/Wikus12345yt/calvora/actions/runs/53286305363)); `0.4.0` and `latest` both resolve to `sha256:85b3423c5f63fd5d60fc1e323478aa70ac0e81f85b28af9c655103b9eee5fb99` (`linux/amd64` + `linux/arm64` verified natively, disposable QA resources cleaned up).
 
 ## v0.4.0 — everyday productivity
 

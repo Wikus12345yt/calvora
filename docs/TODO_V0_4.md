@@ -1,6 +1,6 @@
 # Calvora v0.4.0 — Release checklist
 
-This release also contains everything in the [v0.3.0 checklist](TODO_V0_3.md), which was not released separately.
+Status: [v0.4.0 released on 2027-01-02](https://github.com/Wikus12345yt/calvora/releases/tag/v0.4.0). This release also contains everything in the [v0.3.0 checklist](TODO_V0_3.md), which was not released separately.
 
 ## Done
 
@@ -49,4 +49,4 @@ All routes require an authenticated session.
 - [ ] Try swipes, installation, reminders and sign-in on a real phone, including iOS Safari.
 - [x] Verify the ARM64 image on hardware or approved emulation. Native `linux/arm64` build tested on Raspberry Pi 5 (`aarch64`) as non-root `node` with a read-only root filesystem: SPA, PWA manifest, health, Radicale Basic (`MKCALENDAR`, `PROPPATCH`, events, recurrence, delete + undo, tasks, search, `.ics` export), Baïkal Digest, restart persistence, SQLite `PRAGMA integrity_check` and `v0.2.0` → `v0.4.0` upgrade all passed.
 - [x] Obtain explicit approval before merging to `main` and before tagging `v0.4.0`. The tag publishes the image and moves `latest`. PR #8 merged at `a82c5b2` with green `main` CI ([run 53284213357](https://github.com/Wikus12345yt/calvora/actions/runs/53284213357)).
-- [ ] After publishing, verify the tag CI, GHCR digests, both architectures and startup.
+- [x] After publishing, verify the tag CI, GHCR digests, both architectures and startup. Published `v0.4.0` from `d53b40c` after [main CI 53285818015](https://github.com/Wikus12345yt/calvora/actions/runs/53285818015) and [tag CI 53286305363](https://github.com/Wikus12345yt/calvora/actions/runs/53286305363) passed. Both `ghcr.io/wikus12345yt/calvora:0.4.0` and `:latest` resolve to `sha256:85b3423c5f63fd5d60fc1e323478aa70ac0e81f85b28af9c655103b9eee5fb99` (`linux/amd64`: `sha256:c24c365f15cbf06f4aaffedab8ad378360a9c232d885278785e5d7716e103967`; `linux/arm64`: `sha256:039b2c603f0653f6ae6ff8ce25c4a1c2d891dd367203f25a62ecfa7be6569f59`). Published ARM64 image verified natively on Raspberry Pi 5 (`aarch64`) against Radicale and Baïkal, and published AMD64 image verified locally.
