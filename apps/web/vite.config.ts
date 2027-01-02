@@ -9,7 +9,8 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:3001',
-        changeOrigin: true,
+        // Preserve the browser-facing Host for the API Origin check.
+        changeOrigin: false,
       },
     },
   },

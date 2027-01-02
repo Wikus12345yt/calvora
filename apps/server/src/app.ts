@@ -66,10 +66,16 @@ export function createApp(options: AppDeps): Hono<AppBindings> {
   );
 
   app.use('/api/*', async (c, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) return next();
     const site = c.req.header('Sec-Fetch-Site');
-    const trustedOrigin = deps.env.CORS_ORIGIN && c.req.header('Origin') === deps.env.CORS_ORIGIN;
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !trustedOrigin &&
-        (site === 'cross-site' || site === 'same-site')) {
+    const origin = c.req.header('Origin');
+    if (site === 'same-origin' || (origin && origin === deps.env.CORS_ORIGIN)) return next();
+
+    // Older browsers may send only Origin. HTTPS proxies should preserve Host.
+    const target = new URL(c.req.url);
+    if (deps.env.COOKIE_SECURE) target.protocol = 'https:';
+    if (site === 'cross-site' || site === 'same-site' ||
+        (origin !== undefined && origin !== target.origin)) {
       return c.json({ error: { code: 'ORIGIN_DENIED', message: 'Cross-origin write denied.' } }, 403);
     }
     await next();
