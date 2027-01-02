@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
+Includes the work planned for v0.3.0, which was not released separately. There are no database migrations. Android is a development preview with its own version numbers and is not part of the Docker image.
+
 ### Added
 - Create CalDAV calendars for events and tasks from the desktop sidebar or mobile drawer (`POST /api/calendars`, `MKCALENDAR`).
 - Rename writable calendars in place (`PATCH /api/calendars/:id`, `PROPPATCH`) without changing their URLs, events, tasks, local colors or visibility.
@@ -87,6 +91,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - React + Vite + Tailwind + TanStack Query frontend with Week, Day, and Month views, `VTODO` sidebar, drag-and-drop event move/resize, task time-blocking, responsive drawers, light/dark themes, and keyboard shortcuts.
 - Single-container multi-arch (`linux/amd64`, `linux/arm64`) production Docker image published to GHCR.
 
-[Unreleased]: https://github.com/Wikus12345yt/calvora/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Wikus12345yt/calvora/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Wikus12345yt/calvora/compare/v0.2.0...v0.4.0
 [0.2.0]: https://github.com/Wikus12345yt/calvora/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Wikus12345yt/calvora/releases/tag/v0.1.0

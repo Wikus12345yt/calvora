@@ -1,6 +1,6 @@
-# Calvora v0.3.0 — Development checklist
+# Calvora v0.3.0 — Completed checklist
 
-Current stable release: [v0.2.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.2.0). Work on this branch is not part of that image.
+Released as part of v0.4.0. See the [v0.4.0 release checklist](TODO_V0_4.md).
 
 ## 1. Create and rename calendars
 
@@ -84,5 +84,4 @@ A `200` confirmation can contain partial results. Check every item status: `impo
 
 ## Release gates
 
-- [ ] Review the final scope, changelog, upgrade instructions and CI results.
-- [ ] Obtain release approval before publishing a new tag or moving `latest`.
+Tracked in the [v0.4.0 release checklist](TODO_V0_4.md).

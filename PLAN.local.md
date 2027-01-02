@@ -2,9 +2,9 @@
 
 This is the public, version-controlled backlog for Android, the web app and the server. Checked items are implemented or verified on the development branch, not necessarily released. Future milestones are proposals, not delivery dates. Update the relevant checkboxes and verification notes with each change. Keep credentials, private deployment details and raw test logs out of this file.
 
-**Current baseline:** [v0.2.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.2.0) is stable. [v0.3.0](docs/TODO_V0_3.md) is in development. Android preview versions are independent of server versions. See the [changelog](CHANGELOG.md) for shipped features.
+**Current baseline:** [v0.2.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.2.0) is stable. [v0.4.0](docs/TODO_V0_4.md) is prepared for release and includes v0.3.0. Android preview versions are independent of server versions. See the [changelog](CHANGELOG.md) for shipped features.
 
-**Next:** test Android dev.5 on a phone, including reminder delivery, reboot and battery saving, verify the ARM64 image and complete the v0.3 release checks. Decide whether the finished v0.4 work ships with v0.3 or separately; details are in [docs/TODO_V0_4.md](docs/TODO_V0_4.md). Keep Calvora lightweight, self-hosted and free of tracking. Preserve third-party iCalendar fields and use conditional writes.
+**Next:** test Android dev.5 on a phone, including reminder delivery, reboot and battery saving, verify the ARM64 image and complete the [v0.4.0 release gates](docs/TODO_V0_4.md). Keep Calvora lightweight, self-hosted and free of tracking. Preserve third-party iCalendar fields and use conditional writes.
 
 ## Native Android — Kotlin and Jetpack Compose
 
@@ -50,7 +50,7 @@ This is the public, version-controlled backlog for Android, the web app and the 
 - [x] Extend coverage for series converted between timed and all-day, RDATE, moved exceptions, timezones, alarms and unknown properties. Show example dates before destructive series changes.
 - [x] Protect unsaved task edits and in-flight writes across navigation, logout and failed requests. Verify focus, keyboard dismissal, retries after ambiguous network failures and account isolation.
 - [x] Reproduce the original series, due-time and draft issues separately on v0.2.0. All three are confirmed there and fixed in v0.3.
-- [ ] Decide whether to publish a v0.2.1 patch if v0.3 is delayed.
+- [x] No separate v0.2.1 patch: v0.4.0 contains the fixes.
 - [x] Fix narrow-screen timezone truncation.
 - [ ] Verify PL/EN layouts, real phone PWA installation and mobile browser behavior.
 - [x] Repeat upgrade on a disposable copy with the same application secret. Verify conflicts, exceptions, first sync, SQLite integrity and rollback from backup. Never modify production volumes during testing.
@@ -58,7 +58,7 @@ This is the public, version-controlled backlog for Android, the web app and the 
 - [ ] Verify the ARM64 image on hardware or approved emulation. Check health, non-root execution, manifest, sign-in, sync, writes and restart against Radicale and Baïkal.
 - [ ] Run type checks, builds, unit tests, live integrations, Chromium E2E, Android checks and production dependency audit on the final revision. Review the diff, CI and untested cases.
 - [ ] Obtain explicit release approval before merging to main, tagging or moving latest. Update versions, README, changelog, upgrade instructions and checklist. Recheck CI after merge.
-- [ ] Publish GitHub release notes and verify tag CI, public GHCR 0.3.0 and latest digests, both architectures and startup. Record results and remove only disposable QA resources.
+- [ ] Publish GitHub release notes and verify tag CI, public GHCR 0.4.0 and latest digests, both architectures and startup. Record results and remove only disposable QA resources.
 
 ## v0.4.0 — everyday productivity
 

@@ -1,6 +1,6 @@
-# Calvora v0.4.0 — Development checklist
+# Calvora v0.4.0 — Release checklist
 
-Implemented on the development branch and not released. Whether this ships with v0.3.0 or separately is undecided.
+This release also contains everything in the [v0.3.0 checklist](TODO_V0_3.md), which was not released separately.
 
 ## Done
 
@@ -29,7 +29,11 @@ Implemented on the development branch and not released. Whether this ships with 
 - Pasting needs a keyboard. Calendar groups cannot be reordered.
 - Search looks at the first 5,000 dates of a series. Pages sorted by date follow the original start of each series.
 
-## Before release
+## Release gates
 
-- [ ] Try swipes, installation and reminders on a real phone, including iOS Safari.
-- [ ] Decide whether v0.4 ships with v0.3, then complete the release gates in [TODO_V0_3.md](TODO_V0_3.md).
+- [x] Update versions, README, changelog and upgrade instructions.
+- [x] Upgrade a v0.2.0 test volume to the v0.4.0 AMD64 image and roll back from a copy.
+- [ ] Try swipes, installation, reminders and sign-in on a real phone, including iOS Safari.
+- [ ] Verify the ARM64 image on hardware or approved emulation.
+- [ ] Obtain explicit approval before merging to `main` and before tagging `v0.4.0`. The tag publishes the image and moves `latest`.
+- [ ] After publishing, verify the tag CI, GHCR digests, both architectures and startup.

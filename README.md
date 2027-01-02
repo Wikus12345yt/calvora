@@ -44,7 +44,7 @@
 
 ## Deploy with Docker Compose
 
-> **[Calvora v0.2.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.2.0)** adds Baïkal Digest authentication, instant search and automatic sync. See the [upgrade instructions](#backups-and-upgrades) before updating an existing installation.
+> **[Calvora v0.4.0](https://github.com/Wikus12345yt/calvora/releases/tag/v0.4.0)** adds calendar management, `.ics` import and export, reminders, a recurrence editor, undo and a Polish interface. See the [upgrade instructions](#backups-and-upgrades) before updating an existing installation.
 
 Calvora is a **client**, not a CalDAV server. Use an existing CalDAV account, or try the [development stack with Radicale](#run-locally-with-docker). The production image serves the React app and `/api` from one Node.js process. No separate Vite server is needed.
 
@@ -77,10 +77,10 @@ Forward **HTTPS** from a reverse proxy on the same host to `http://127.0.0.1:300
 Tagged releases (`v*`) publish multi-architecture (`linux/amd64`, `linux/arm64`) images to GitHub Container Registry via GitHub Actions:
 
 ```sh
-docker pull ghcr.io/wikus12345yt/calvora:0.2.0
+docker pull ghcr.io/wikus12345yt/calvora:0.4.0
 ```
 
-Compose builds for the host by default (`build: .`). To use a published image instead, replace `build: .` with `image: ghcr.io/wikus12345yt/calvora:0.2.0` in `docker-compose.yml` and run `docker compose up -d --wait`. Pin a version for predictable upgrades; `latest` follows new releases.
+Compose builds for the host by default (`build: .`). To use a published image instead, replace `build: .` with `image: ghcr.io/wikus12345yt/calvora:0.4.0` in `docker-compose.yml` and run `docker compose up -d --wait`. Pin a version for predictable upgrades; `latest` follows new releases.
 
 To export both Linux variants locally as an OCI archive, use a Buildx builder with multi-platform support:
 
@@ -106,7 +106,9 @@ Calvora supports HTTP Basic and Digest authentication. It initially sends Basic 
 
 The named `calvora_data` volume holds `/data/calvora.db`, including sessions, cached calendars and unresolved edits. Back up the entire volume while Calvora is stopped and protect `.env` separately. Also back up the upstream CalDAV server. Do **not** run `docker compose down -v` to update: it deletes the volume.
 
-**Using a published image:** keep your existing `APP_SECRET`, volume and Compose project name. Set the image tag to `0.2.0`, then run `docker compose pull calvora` and `docker compose up -d --wait`. Users behind the same reverse proxy share a login limit; see [Security & Privacy](#security--privacy).
+**Using a published image:** keep your existing `APP_SECRET`, volume and Compose project name. Set the image tag to `0.4.0`, then run `docker compose pull calvora` and `docker compose up -d --wait`. Users behind the same reverse proxy share a login limit; see [Security & Privacy](#security--privacy).
+
+**From v0.2.0 to v0.4.0:** there are no database migrations, and existing sessions stay signed in. All-day events that v0.2.0 saved on the wrong date, and series it moved, are not repaired automatically. To go back, stop Calvora, restore the volume backup with the same `APP_SECRET` and set the previous image tag. Changes already saved on the CalDAV server remain there.
 
 **Building from source:**
 
@@ -219,30 +221,30 @@ Self-hosters running lightweight, rock-solid CalDAV servers like **Radicale** or
 - **Background sync:** While signed in, online and viewing the tab, Calvora checks for changes every two minutes. Returning to the tab or reconnecting also triggers a check, subject to a 30-second cooldown. Automatic checks skip pending writes and overlapping syncs. Successful background refreshes are silent; errors and new conflicts are surfaced. Manual sync remains available.
 - **Incremental sync:** Uses `DAV:sync-token` (RFC 6578) where supported, with automatic fallback to `cs:getctag` and `DAV:getetag` diffing.
 - **Dual storage model:** Stores raw `.ics` payloads in `calendar_objects` while indexing normalized UTC bounds and recurrence metadata (`start_at_utc`, `end_at_utc`, `rrule`, `recurrence_until_utc`) in dedicated tables.
-- **Conflict protection:** Conditional writes send `If-Match: "<etag>"` (or `If-None-Match: *` on creation). A `412 Precondition Failed` surfaces in the conflict modal (`keep_local` / `keep_remote`, plus `keep_both` on the development branch), and a full refresh never discards an unresolved local draft.
+- **Conflict protection:** Conditional writes send `If-Match: "<etag>"` (or `If-None-Match: *` on creation). A `412 Precondition Failed` surfaces in the conflict modal (`keep_local` / `keep_remote` / `keep_both`), and a full refresh never discards an unresolved local draft.
 
 ### 3. Modern Calendar & Time-Blocking UI
-- **iCalendar import (development branch, not in `v0.2.0`):** In **Calendars**, select the upload icon, choose a writable destination and a trusted UTF-8 `.ics` file, then select **Preview**. Calvora checks the file against the local cache without writing to CalDAV. Review the events, tasks, series exceptions and duplicate UIDs, then confirm the import. The preview expires after 10 minutes or when your session ends.
+- **iCalendar import:** In **Calendars**, select the upload icon, choose a writable destination and a trusted UTF-8 `.ics` file, then select **Preview**. Calvora checks the file against the local cache without writing to CalDAV. Review the events, tasks, series exceptions and duplicate UIDs, then confirm the import. The preview expires after 10 minutes or when your session ends.
 - **Import limits:** One iCalendar 2.0 file per import, up to 256 KiB and 100 distinct UIDs. Each series and its exceptions count as one item. Daily, weekly, monthly and yearly rules are supported. Scheduling requests, meetings with an organizer and attendees, and email alarms are rejected. A large export may need to be split before importing.
 - **Duplicate and error handling:** Existing UIDs in the destination are skipped, not updated. Calvora checks the server again before creating new resources. If a write fails or cannot be confirmed, the import stops and earlier successful writes are kept. Sync and check the destination before retrying. An import is not an atomic restore.
-- **iCalendar downloads (development branch, not in `v0.2.0`):** Select the download icon next to a calendar to export its saved events and tasks, including completed tasks. In an existing event's editor, use the download icon to export the saved event or its **entire recurring series**. Unsaved form edits are neither included nor discarded. Read-only calendars can also be exported.
+- **iCalendar downloads:** Select the download icon next to a calendar to export its saved events and tasks, including completed tasks. In an existing event's editor, use the download icon to export the saved event or its **entire recurring series**. Unsaved form edits are neither included nor discarded. Read-only calendars can also be exported.
 - **Export limits:** Downloads use the authenticated account's local SQLite cache and do not request data from CalDAV. Sync first for the newest changes. A full export requires a non-empty calendar, no unresolved or pending changes, and no active or failed account sync. Conflicting definitions of a timezone prevent a combined download rather than silently changing event times. Exports are limited to 10,000 saved resources and 16 MiB of source data. Downloaded `.ics` files are unencrypted and may include private notes and attendee details; protect them accordingly. They are not a replacement for server backups.
-- **Calendar management (development branch, not in `v0.2.0`):** Open **Calendars** on mobile or use the desktop sidebar. Select **+** to create a calendar for events and tasks, or the pencil next to a writable calendar to rename it. Enter a single-line name (up to 120 characters) and confirm. Names are saved on your CalDAV server; colors and visibility remain local to Calvora. Renaming does not move the collection or rewrite its events. The server must allow `MKCALENDAR` and `PROPPATCH`, respectively. Failed writes leave the draft available for correction. Calendar deletion is not supported.
-- **Reminders (development branch, not in `v0.2.0`):** Add or remove event reminders in the event editor, for one occurrence or a whole series. Alarms that Calvora cannot edit, such as email, audio and repeating alarms, stay unchanged. Browser notifications are off by default. They cover visible calendars, need HTTPS (or localhost) and work only while Calvora is open.
-- **Language and display (development branch, not in `v0.2.0`):** Choose English or Polish, the first day of the week and 12-hour or 24-hour time in **Calendars**. These settings are saved in the current browser. The first visit follows the browser language. Detailed server error messages remain in English, and date and time inputs follow the browser language.
-- **Install as an app (development branch, not in `v0.2.0`):** Supported browsers can install Calvora with its own icon and window. Installation needs HTTPS (or localhost). There is no offline mode.
+- **Calendar management:** Open **Calendars** on mobile or use the desktop sidebar. Select **+** to create a calendar for events and tasks, or the pencil next to a writable calendar to rename it. Enter a single-line name (up to 120 characters) and confirm. Names are saved on your CalDAV server; colors and visibility remain local to Calvora. Renaming does not move the collection or rewrite its events. The server must allow `MKCALENDAR` and `PROPPATCH`, respectively. Failed writes leave the draft available for correction. Calendar deletion is not supported.
+- **Reminders:** Add or remove event reminders in the event editor, for one occurrence or a whole series. Alarms that Calvora cannot edit, such as email, audio and repeating alarms, stay unchanged. Browser notifications are off by default. They cover visible calendars, need HTTPS (or localhost) and work only while Calvora is open.
+- **Language and display:** Choose English or Polish, the first day of the week and 12-hour or 24-hour time in **Calendars**. These settings are saved in the current browser. The first visit follows the browser language. A few detailed server errors remain in English, and date and time inputs follow the browser language.
+- **Install as an app:** Supported browsers can install Calvora with its own icon and window. Installation needs HTTPS (or localhost). There is no offline mode.
 - **Instant search:** Press `/`, `Ctrl+K` or `Cmd+K`, or use the search button. Search cached event titles, descriptions and locations, plus task titles and descriptions, including completed tasks. Enter 2–120 characters. Results are scoped to your account, exclude events from hidden calendars, and show up to 30 matches. Use `↑` / `↓`, `Enter` and `Esc` to navigate, open or close results. Results refresh after sync without clearing the search field. Recurring series are searched through their stored master and overrides, not every generated occurrence.
 - **Responsive layout:** Calendar settings and tasks are docked on wide screens and open as drawers on smaller screens. Use the task's **Time-block** button when the task drawer is open.
 - **Light and dark modes:** Calvora follows the device theme initially. Use the sun or moon button to switch and save your preference in this browser.
 - **Week (default), Day, and Month views** with a selectable IANA time zone.
-- **Agenda and phone layout (development branch, not in `v0.2.0`):** Agenda lists 14 days of events and due tasks by day. Overdue tasks are at the top. On phones, calendars, search, tasks and new events are in a bottom bar.
-- **Productivity tools (development branch, not in `v0.2.0`):** Recurrence editor with a date preview, event duplication and moves between calendars, task priority, categories and progress, search filters and operators, calendar groups, order and defaults. Undo deletions, edit this and following occurrences, copy and paste events, set task reminders, snooze, and swipe between periods. See the [v0.4 checklist](docs/TODO_V0_4.md).
+- **Agenda and phone layout:** Agenda lists 14 days of events and due tasks by day. Overdue tasks are at the top. On phones, calendars, search, tasks and new events are in a bottom bar.
+- **Productivity tools:** Recurrence editor with a date preview, event duplication and moves between calendars, task priority, categories and progress, search filters and operators, calendar groups, order and defaults. Undo deletions, edit this and following occurrences, copy and paste events, set task reminders, snooze, and swipe between periods. See the [v0.4 checklist](docs/TODO_V0_4.md).
 - **Optimistic mutations:** Create, edit, and delete events (including `RRULE`, `EXDATE`, and `RECURRENCE-ID` exceptions) with immediate UI feedback and rollback on error.
-- **Move and resize:** In Day or Week, drag a synced timed event to another slot, or drag its bottom edge to change its end time. The preview snaps to 15 minutes. Press `Esc` to cancel. In Month view (development branch, not in `v0.2.0`), drag a timed or all-day event to another day; its local start time and duration stay the same. Dragging a repeating event changes only that occurrence. Use the event editor to change a whole series.
-- **Task deadlines (development branch, not in `v0.2.0`):** Edit a task to set its due date and, optionally, a due time. Leave the time empty for an all-day deadline, which stays on the same date in every timezone.
-- **Editing a series (development branch, not in `v0.2.0`):** Changes apply to the selected occurrence unless you choose **Entire series**. Moving the entire series also moves its edited and deleted occurrences. Occurrences you rescheduled separately keep their own time.
+- **Move and resize:** In Day or Week, drag a synced timed event to another slot, or drag its bottom edge to change its end time. The preview snaps to 15 minutes. Press `Esc` to cancel. In Month view, drag a timed or all-day event to another day; its local start time and duration stay the same. Dragging a repeating event changes only that occurrence. Use the event editor to change a whole series.
+- **Task deadlines:** Edit a task to set its due date and, optionally, a due time. Leave the time empty for an all-day deadline, which stays on the same date in every timezone.
+- **Editing a series:** Changes apply to the selected occurrence unless you choose **Entire series**. Moving the entire series also moves its edited and deleted occurrences. Occurrences you rescheduled separately keep their own time.
 - **`VTODO` time-blocking:** Drop an open task onto the time grid to create a linked event for its estimated duration. The task stays open. You can also use the **Time-block** button. At least one writable event calendar must be visible.
-- **Keyboard shortcuts:** `N` (new event), `T` (today), `D` / `W` / `M` (Day / Week / Month), `A` (Agenda, development branch), `J` / `K` (next / previous period).
+- **Keyboard shortcuts:** `N` (new event), `T` (today), `D` / `W` / `M` (Day / Week / Month), `A` (Agenda), `J` / `K` (next / previous period).
 
 ---
 
@@ -333,7 +335,7 @@ calvora/
 
 See the [full project plan](PLAN.local.md) for the Android, web and server backlogs, release checks and proposed milestones through v1.0.
 
-See the [v0.3.0 development checklist](docs/TODO_V0_3.md) for ongoing work and the [v0.2.0 checklist](docs/TODO_V0_2.md) for the latest stable release. Release history is maintained in the [changelog](CHANGELOG.md).
+See the [v0.4.0 checklist](docs/TODO_V0_4.md) for this release, and the [v0.3.0](docs/TODO_V0_3.md) and [v0.2.0](docs/TODO_V0_2.md) checklists for earlier work. Release history is maintained in the [changelog](CHANGELOG.md).
 
 - [x] **Phase 1 — Architecture & Contracts:** Monorepo directory layout, Drizzle SQLite schema, REST API contract, and CalDAV sync + lossless `.ics` design (`docs/ARCHITECTURE_PHASE_1.md`).
 - [x] **Phase 2 — Backend Foundation & Sync Engine:** Workspace setup, `docker-compose.dev.yml` with Radicale, typed CalDAV client, SQLite cache & sync service, Hono API, and Vitest unit tests.
@@ -342,7 +344,7 @@ See the [v0.3.0 development checklist](docs/TODO_V0_3.md) for ongoing work and t
 - [x] **Phase 4 — Drag-and-Drop & Production Docker:** Move and resize events, drag tasks onto the calendar, and serve the frontend and API from one container.
 - [x] **Phase 5 — Public Release Readiness (`v0.1.0`):** Responsive mobile/tablet drawers, light & dark themes, brand logo & favicon, README screenshots, security hardening (`CALDAV_ALLOWED_ORIGINS`, CSP, Fetch Metadata CSRF check, zero production `pnpm audit` advisories), GitHub Actions CI, and automated GHCR multi-arch release publishing.
 - [x] **`v0.2.0` — Sync, search and compatibility:** Automatic refresh, instant event and task search, Baïkal Digest support, connection throttling, session cleanup and live tests against both CalDAV servers.
-- [ ] **`v0.3.0` — In development:** Calendar creation and renaming, `.ics` import and downloads, reminders, English and Polish, display preferences, Month view moves and app installation are implemented on the development branch. See the [checklist](docs/TODO_V0_3.md) for verified features and remaining work.
+- [x] **`v0.4.0` — Everyday productivity:** Calendar management, `.ics` import and export, reminders, English and Polish, recurrence editor, series splits, moves between calendars, undo, search filters, calendar groups and app installation. Includes the work planned for `v0.3.0`.
 
 ---
 
